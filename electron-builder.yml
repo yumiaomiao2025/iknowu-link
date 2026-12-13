@@ -1,0 +1,25 @@
+appId: online.iknowu.link
+productName: Link
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**/*
+  - package.json
+win:
+  icon: build/icon.ico
+  artifactName: "${productName}-${version}-${arch}-${ext}.${ext}"
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+nsis:
+  artifactName: "${productName}-Setup-${version}-x64.exe"
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: false
+  createStartMenuShortcut: true
+  shortcutName: Link
+portable:
+  artifactName: "${productName}-Portable-${version}-x64.exe"

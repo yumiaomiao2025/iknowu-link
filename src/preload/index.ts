@@ -1,0 +1,46 @@
+import { contextBridge, ipcRenderer, webUtils } from "electron";
+import type { Category, DeckBridge, DeckItem, DeckSettings, DeckState } from "../shared/types";
+
+const api: DeckBridge = {
+  getState: () => ipcRenderer.invoke("deck:getState"),
+  launch: (id: string) => ipcRenderer.invoke("deck:launch", id),
+  hide: () => ipcRenderer.invoke("deck:hide"),
+  importDesktop: () => ipcRenderer.invoke("deck:importDesktop"),
+  addPaths: (paths: string[], categoryId: string) =>
+    ipcRenderer.invoke("deck:addPaths", paths, categoryId),
+  addUrl: (payload: { name: string; url: string; categoryId: string; pinned?: boolean }) =>
+    ipcRenderer.invoke("deck:addUrl", payload),
+  pickFiles: (categoryId: string) => ipcRenderer.invoke("deck:pickFiles", categoryId),
+  pickFolder: (categoryId: string) => ipcRenderer.invoke("deck:pickFolder", categoryId),
+  updateItem: (
+    id: string,
+    patch: Partial<Pick<DeckItem, "name" | "categoryId" | "tagIds" | "pinned" | "target" | "args">>
+  ) => ipcRenderer.invoke("deck:updateItem", id, patch),
+  deleteItem: (id: string) => ipcRenderer.invoke("deck:deleteItem", id),
+  reorderItems: (orderedIds: string[]) => ipcRenderer.invoke("deck:reorderItems", orderedIds),
+  clearAllItems: () => ipcRenderer.invoke("deck:clearAllItems"),
+  saveCategories: (categories: Category[]) => ipcRenderer.invoke("deck:saveCategories", categories),
+  updateSettings: (patch: Partial<DeckSettings>) => ipcRenderer.invoke("deck:updateSettings", patch),
+  revealItem: (id: string) => ipcRenderer.invoke("deck:revealItem", id),
+  refreshIcons: () => ipcRenderer.invoke("deck:refreshIcons"),
+  relaunch: () => ipcRenderer.invoke("deck:relaunch"),
+  setPinWindow: (pinned: boolean) => ipcRenderer.invoke("deck:setPinWindow", pinned),
+  getPathForFile: (file: File) => webUtils.getPathForFile(file),
+  onShown: (cb: () => void) => {
+    const handler = () => cb();
+    ipcRenderer.on("deck:shown", handler);
+    return () => ipcRenderer.removeListener("deck:shown", handler);
+  },
+  onStateChanged: (cb: (state: DeckState) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, next: DeckState) => cb(next);
+    ipcRenderer.on("deck:state-changed", handler);
+    return () => ipcRenderer.removeListener("deck:state-changed", handler);
+  },
+  onOpenSettings: (cb: () => void) => {
+    const handler = () => cb();
+    ipcRenderer.on("deck:open-settings", handler);
+    return () => ipcRenderer.removeListener("deck:open-settings", handler);
+  },
+};
+
+contextBridge.exposeInMainWorld("deck", api);

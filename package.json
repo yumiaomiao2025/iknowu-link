@@ -1,0 +1,36 @@
+{
+  "name": "iknowu-link",
+  "productName": "Link",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "极简快捷键呼出式桌面快捷方式工作台",
+  "author": "iknowu",
+  "main": "out/main/index.js",
+  "packageManager": "pnpm@11.9.0",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit",
+    "dist:dir": "electron-vite build && electron-builder --dir",
+    "dist": "electron-vite build && electron-builder",
+    "postinstall": "install-electron"
+  },
+  "dependencies": {
+    "lucide-react": "^1.42.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "electron": "^45.3.0",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^5.6.0",
+    "vite": "^7.3.8"
+  }
+}
