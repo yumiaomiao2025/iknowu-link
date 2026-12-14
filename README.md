@@ -7,7 +7,7 @@
 
 ## 演示视频
 
-https://github.com/user-attachments/assets/4d9c2e80-ffce-4542-a2c9-dbe425ee4fb8
+https://github.com/user-attachments/assets/f49947ea-4d3b-4b52-8ea7-aa9820e74efd
 
 ## 核心功能
 
