@@ -5,6 +5,7 @@
   "private": true,
   "type": "module",
   "description": "极简快捷键呼出式桌面快捷方式工作台",
+  "license": "MIT",
   "author": "iknowu",
   "main": "out/main/index.js",
   "packageManager": "pnpm@11.9.0",
