@@ -12,7 +12,7 @@ import {
   screen,
   shell,
 } from "electron";
-import type { Category, DeckItem, DeckSettings, DeckState } from "../shared/types";
+import type { Category, DeckItem, DeckSettings, DeckState, DisplayInfo } from "../shared/types";
 import {
   createItemsFromPaths,
   launchDeckItem,
@@ -22,6 +22,14 @@ import {
 } from "./shortcuts";
 import { externalizeItemIcons, getIconsDir, loadState, saveState } from "./store";
 import { createAppTray } from "./tray";
+import {
+  checkForUpdates,
+  downloadUpdate,
+  getUpdateState,
+  initUpdater,
+  installUpdate,
+  openReleasePage,
+} from "./updater";
 
 // Read persisted preference before app.whenReady so hardware acceleration toggle works
 const bootState = loadState();
@@ -29,6 +37,7 @@ if (bootState.settings.lowMemoryMode) {
   app.disableHardwareAcceleration();
 }
 app.commandLine.appendSwitch("disable-http-cache");
+app.commandLine.appendSwitch("disable-smooth-scrolling");
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -39,42 +48,141 @@ protocol.registerSchemesAsPrivileged([
 
 const WINDOW_WIDTH = 824;
 const WINDOW_HEIGHT = 508;
+const IDLE_COLD_SLEEP_MS = 3 * 60 * 1000;
 
 let mainWindow: BrowserWindow | null = null;
 let tray: (Tray & { updateHotkeyMenu?: (hk: string) => void }) | null = null;
 let state: DeckState;
 let isQuitting = false;
 let suppressBlurHide = false;
+let isWindowShown = false;
+let idleSleepTimer: ReturnType<typeof setTimeout> | null = null;
+let startupUpdateTimer: ReturnType<typeof setTimeout> | null = null;
 
 function broadcastState(): void {
   mainWindow?.webContents.send("deck:state-changed", state);
 }
 
-function positionOnActiveDisplay(win: BrowserWindow): void {
+function getDisplayList(): DisplayInfo[] {
+  const primaryId = screen.getPrimaryDisplay().id;
+  const sorted = [...screen.getAllDisplays()].sort((a, b) => {
+    if (a.id === primaryId) return -1;
+    if (b.id === primaryId) return 1;
+    return a.bounds.x - b.bounds.x || a.bounds.y - b.bounds.y;
+  });
+  return sorted.map((d, idx) => ({
+    id: d.id,
+    label: d.label?.trim() || `显示器 ${idx + 1}`,
+    width: Math.round(d.bounds.width * d.scaleFactor),
+    height: Math.round(d.bounds.height * d.scaleFactor),
+    isPrimary: d.id === primaryId,
+  }));
+}
+
+function broadcastDisplays(): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("deck:displays-changed", getDisplayList());
+  }
+}
+
+function resolveTargetDisplay(): Electron.Display {
+  const mode = state?.settings.displayMode ?? "cursor";
+  if (mode === "primary") {
+    return screen.getPrimaryDisplay();
+  }
+  if (mode === "fixed" && state?.settings.displayId !== undefined) {
+    const matched = screen.getAllDisplays().find((d) => d.id === state.settings.displayId);
+    if (matched) return matched;
+    return screen.getPrimaryDisplay();
+  }
   const cursor = screen.getCursorScreenPoint();
-  const display = screen.getDisplayNearestPoint(cursor);
+  return screen.getDisplayNearestPoint(cursor);
+}
+
+function getTargetPosition(): { x: number; y: number } {
+  const display = resolveTargetDisplay();
   const { x, y, width, height } = display.workArea;
-  const targetX = Math.round(x + (width - WINDOW_WIDTH) / 2);
-  const targetY = Math.round(y + (height - WINDOW_HEIGHT) / 2.25);
-  win.setBounds({ x: targetX, y: targetY, width: WINDOW_WIDTH, height: WINDOW_HEIGHT });
+  return {
+    x: Math.round(x + (width - WINDOW_WIDTH) / 2),
+    y: Math.round(y + (height - WINDOW_HEIGHT) / 2.25),
+  };
+}
+
+function positionOnActiveDisplay(win: BrowserWindow): void {
+  const { x: targetX, y: targetY } = getTargetPosition();
+  const bounds = win.getBounds();
+  if (bounds.width !== WINDOW_WIDTH || bounds.height !== WINDOW_HEIGHT) {
+    win.setBounds({ x: targetX, y: targetY, width: WINDOW_WIDTH, height: WINDOW_HEIGHT });
+  } else if (bounds.x !== targetX || bounds.y !== targetY) {
+    win.setPosition(targetX, targetY);
+  }
+}
+
+function clearIdleSleepTimer(): void {
+  if (idleSleepTimer) {
+    clearTimeout(idleSleepTimer);
+    idleSleepTimer = null;
+  }
 }
 
 function showWindow(): void {
-  if (!mainWindow) return;
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  clearIdleSleepTimer();
+  isWindowShown = true;
   positionOnActiveDisplay(mainWindow);
-  mainWindow.show();
-  mainWindow.focus();
-  mainWindow.webContents.send("deck:shown");
+  mainWindow.setIgnoreMouseEvents(false);
+  mainWindow.setAlwaysOnTop(true);
+
+  if (mainWindow.isVisible()) {
+    // Hot path: surface is already alive in memory -> unhide DOM immediately (<16ms)
+    mainWindow.webContents.send("deck:shown");
+    mainWindow.focus();
+  } else {
+    // Cold path: first startup or waking from idle sleep (surface is already transparent)
+    mainWindow.show();
+    mainWindow.focus();
+    mainWindow.webContents.send("deck:shown");
+  }
 }
 
-function hideWindow(): void {
-  if (!mainWindow || !mainWindow.isVisible()) return;
-  mainWindow.hide();
+function hideWindow(cold = false): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  clearIdleSleepTimer();
+  const wasShown = isWindowShown;
+  isWindowShown = false;
+
+  if (!mainWindow.isVisible()) return;
+
+  if (cold || mainWindow.webContents.isDestroyed()) {
+    mainWindow.setIgnoreMouseEvents(true);
+    mainWindow.setAlwaysOnTop(false);
+    mainWindow.hide();
+    return;
+  }
+
+  if (!wasShown) return;
+
+  // Hot-hide: keep surface warm for instant next show, while becoming completely
+  // transparent, click-through, and returning focus to the underlying window.
+  mainWindow.setIgnoreMouseEvents(true);
+  mainWindow.webContents.send("deck:hot-hide");
+  mainWindow.setAlwaysOnTop(false);
+  if (mainWindow.isFocused()) {
+    mainWindow.blur();
+  }
+
+  // Cold-sleep after inactivity to release surface VRAM when idle or gaming
+  idleSleepTimer = setTimeout(() => {
+    idleSleepTimer = null;
+    if (!isWindowShown && mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
+      mainWindow.hide();
+    }
+  }, IDLE_COLD_SLEEP_MS);
 }
 
 function toggleWindow(): void {
   if (!mainWindow) return;
-  if (mainWindow.isVisible() && mainWindow.isFocused()) {
+  if (isWindowShown && mainWindow.isVisible() && mainWindow.isFocused()) {
     hideWindow();
   } else {
     showWindow();
@@ -107,7 +215,10 @@ function applyAutoStart(enabled: boolean): void {
 }
 
 function createWindow(): BrowserWindow {
+  const { x, y } = getTargetPosition();
   const win = new BrowserWindow({
+    x,
+    y,
     width: WINDOW_WIDTH,
     height: WINDOW_HEIGHT,
     frame: false,
@@ -127,14 +238,14 @@ function createWindow(): BrowserWindow {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: false,
-      backgroundThrottling: true,
+      backgroundThrottling: false,
     },
   });
 
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: false });
 
   win.on("blur", () => {
-    if (state.settings.hideOnBlur && !suppressBlurHide) {
+    if (isWindowShown && state.settings.hideOnBlur && !suppressBlurHide) {
       hideWindow();
     }
   });
@@ -227,6 +338,8 @@ async function handleRefreshIcons() {
 
 function registerIpcHandlers(): void {
   ipcMain.handle("deck:getState", () => state);
+
+  ipcMain.handle("deck:getDisplays", () => getDisplayList());
 
   ipcMain.handle("deck:hide", () => {
     hideWindow();
@@ -418,6 +531,14 @@ function registerIpcHandlers(): void {
     state = { ...state, settings: nextSettings };
     saveState(state);
     broadcastState();
+    if (
+      (patch.displayMode !== undefined || patch.displayId !== undefined) &&
+      isWindowShown &&
+      mainWindow &&
+      !mainWindow.isDestroyed()
+    ) {
+      positionOnActiveDisplay(mainWindow);
+    }
     return { ok: true, state };
   });
 
@@ -434,6 +555,14 @@ function registerIpcHandlers(): void {
     app.relaunch();
     app.quit();
   });
+
+  ipcMain.handle("deck:getUpdateState", () => getUpdateState());
+  ipcMain.handle("deck:checkForUpdates", () => checkForUpdates(false));
+  ipcMain.handle("deck:downloadUpdate", () => downloadUpdate());
+  ipcMain.handle("deck:installUpdate", () => {
+    installUpdate();
+  });
+  ipcMain.handle("deck:openReleasePage", () => openReleasePage());
 }
 
 const gotLock = app.requestSingleInstanceLock();
@@ -463,6 +592,27 @@ if (!gotLock) {
     state = bootState;
     registerIpcHandlers();
     mainWindow = createWindow();
+    screen.on("display-added", broadcastDisplays);
+    screen.on("display-removed", broadcastDisplays);
+    screen.on("display-metrics-changed", broadcastDisplays);
+
+    initUpdater({
+      onStateChanged: (next) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send("deck:update-state", next);
+        }
+      },
+      onBeforeQuitInstall: () => {
+        isQuitting = true;
+      },
+    });
+    if (app.isPackaged) {
+      startupUpdateTimer = setTimeout(() => {
+        startupUpdateTimer = null;
+        void checkForUpdates(true);
+      }, 6000);
+    }
+
     tray = createAppTray(state.settings.hotkey, {
       onToggle: toggleWindow,
       onImportDesktop: () => {
@@ -482,6 +632,11 @@ if (!gotLock) {
   });
 
   app.on("will-quit", () => {
+    clearIdleSleepTimer();
+    if (startupUpdateTimer) {
+      clearTimeout(startupUpdateTimer);
+      startupUpdateTimer = null;
+    }
     globalShortcut.unregisterAll();
   });
 

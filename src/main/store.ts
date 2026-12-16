@@ -16,7 +16,8 @@ export const DEFAULT_SETTINGS: DeckSettings = {
   hideOnBlur: true,
   hideOnLaunch: true,
   showPinned: true,
-  lowMemoryMode: true,
+  lowMemoryMode: false,
+  displayMode: "cursor",
   opacity: 0.96,
   columns: 5,
 };
@@ -116,9 +117,16 @@ export function loadState(): DeckState {
         ? rawOpacity
         : DEFAULT_SETTINGS.opacity;
     const columns: 5 | 6 = parsed.settings?.columns === 6 ? 6 : 5;
+    const rawDisplayMode = parsed.settings?.displayMode;
+    const displayMode =
+      rawDisplayMode === "primary" || rawDisplayMode === "fixed" ? rawDisplayMode : "cursor";
+    const displayId =
+      typeof parsed.settings?.displayId === "number" ? parsed.settings.displayId : undefined;
     const settings: DeckSettings = {
       ...DEFAULT_SETTINGS,
       ...(parsed.settings ?? {}),
+      displayMode,
+      displayId,
       opacity,
       columns,
     };

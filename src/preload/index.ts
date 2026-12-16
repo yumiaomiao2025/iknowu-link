@@ -1,5 +1,13 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
-import type { Category, DeckBridge, DeckItem, DeckSettings, DeckState } from "../shared/types";
+import type {
+  Category,
+  DeckBridge,
+  DeckItem,
+  DeckSettings,
+  DeckState,
+  DisplayInfo,
+  UpdateState,
+} from "../shared/types";
 
 const api: DeckBridge = {
   getState: () => ipcRenderer.invoke("deck:getState"),
@@ -26,10 +34,21 @@ const api: DeckBridge = {
   relaunch: () => ipcRenderer.invoke("deck:relaunch"),
   setPinWindow: (pinned: boolean) => ipcRenderer.invoke("deck:setPinWindow", pinned),
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
+  getDisplays: () => ipcRenderer.invoke("deck:getDisplays"),
+  onDisplaysChanged: (cb: (displays: DisplayInfo[]) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, displays: DisplayInfo[]) => cb(displays);
+    ipcRenderer.on("deck:displays-changed", handler);
+    return () => ipcRenderer.removeListener("deck:displays-changed", handler);
+  },
   onShown: (cb: () => void) => {
     const handler = () => cb();
     ipcRenderer.on("deck:shown", handler);
     return () => ipcRenderer.removeListener("deck:shown", handler);
+  },
+  onHotHide: (cb: () => void) => {
+    const handler = () => cb();
+    ipcRenderer.on("deck:hot-hide", handler);
+    return () => ipcRenderer.removeListener("deck:hot-hide", handler);
   },
   onStateChanged: (cb: (state: DeckState) => void) => {
     const handler = (_e: Electron.IpcRendererEvent, next: DeckState) => cb(next);
@@ -40,6 +59,16 @@ const api: DeckBridge = {
     const handler = () => cb();
     ipcRenderer.on("deck:open-settings", handler);
     return () => ipcRenderer.removeListener("deck:open-settings", handler);
+  },
+  getUpdateState: () => ipcRenderer.invoke("deck:getUpdateState"),
+  checkForUpdates: () => ipcRenderer.invoke("deck:checkForUpdates"),
+  downloadUpdate: () => ipcRenderer.invoke("deck:downloadUpdate"),
+  installUpdate: () => ipcRenderer.invoke("deck:installUpdate"),
+  openReleasePage: () => ipcRenderer.invoke("deck:openReleasePage"),
+  onUpdateStateChanged: (cb: (state: UpdateState) => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, next: UpdateState) => cb(next);
+    ipcRenderer.on("deck:update-state", handler);
+    return () => ipcRenderer.removeListener("deck:update-state", handler);
   },
 };
 

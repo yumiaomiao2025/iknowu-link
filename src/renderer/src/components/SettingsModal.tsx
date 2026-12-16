@@ -1,8 +1,10 @@
 import { useMemo, useState } from "react";
 import {
+  ArrowUpCircle,
   Check,
   Database,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
   FolderPlus,
@@ -18,7 +20,14 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import type { Category, CategoryMode, DeckItem, DeckSettings } from "../../../shared/types";
+import type {
+  Category,
+  CategoryMode,
+  DeckItem,
+  DeckSettings,
+  DisplayInfo,
+  UpdateState,
+} from "../../../shared/types";
 import { CustomSelect } from "./CustomSelect";
 import { FolderIcon } from "./FolderIcon";
 import { ToggleSwitch } from "./ToggleSwitch";
@@ -32,6 +41,8 @@ interface SettingsModalProps {
   settings: DeckSettings;
   categories: Category[];
   items: DeckItem[];
+  displays: DisplayInfo[];
+  updateState: UpdateState | null;
   onClose: () => void;
   onUpdateSettings: (patch: Partial<DeckSettings>) => Promise<{ ok: boolean; error?: string }>;
   onSaveCategories: (categories: Category[]) => Promise<void>;
@@ -46,6 +57,10 @@ interface SettingsModalProps {
   onAddUrl: (payload: { name: string; url: string; categoryId: string }) => Promise<boolean>;
   onClearAll: () => Promise<void>;
   onRelaunch: () => Promise<void>;
+  onCheckUpdates: () => Promise<void>;
+  onDownloadUpdate: () => Promise<void>;
+  onInstallUpdate: () => Promise<void>;
+  onOpenReleasePage: () => Promise<void>;
 }
 
 function eventToAccelerator(e: React.KeyboardEvent): string | null {
@@ -70,6 +85,8 @@ export function SettingsModal({
   settings,
   categories,
   items,
+  displays,
+  updateState,
   onClose,
   onUpdateSettings,
   onSaveCategories,
@@ -81,6 +98,10 @@ export function SettingsModal({
   onAddUrl,
   onClearAll,
   onRelaunch,
+  onCheckUpdates,
+  onDownloadUpdate,
+  onInstallUpdate,
+  onOpenReleasePage,
 }: SettingsModalProps) {
   const [tab, setTab] = useState<SettingsTab>("general");
   const [initialLowMemory] = useState<boolean>(settings.lowMemoryMode);
@@ -148,6 +169,51 @@ export function SettingsModal({
     for (const c of localCats) map.set(c.id, c.name);
     return map;
   }, [localCats]);
+
+  const displaySelectValue =
+    settings.displayMode === "fixed" && settings.displayId !== undefined
+      ? `fixed:${settings.displayId}`
+      : settings.displayMode === "primary"
+        ? "primary"
+        : "cursor";
+
+  const displayOptions = useMemo(() => {
+    const opts = [
+      { value: "cursor", label: "跟随鼠标所在屏幕" },
+      { value: "primary", label: "始终在主屏幕" },
+    ];
+    displays.forEach((d, idx) => {
+      const role = d.isPrimary ? "主屏" : `副屏 ${idx}`;
+      opts.push({
+        value: `fixed:${d.id}`,
+        label: `${role} · ${d.label} (${d.width}×${d.height})`,
+      });
+    });
+    if (
+      settings.displayMode === "fixed" &&
+      settings.displayId !== undefined &&
+      !displays.some((d) => d.id === settings.displayId)
+    ) {
+      opts.push({
+        value: `fixed:${settings.displayId}`,
+        label: "已断开的显示器（当前回退主屏）",
+      });
+    }
+    return opts;
+  }, [displays, settings.displayMode, settings.displayId]);
+
+  const handleDisplaySelectChange = (val: string) => {
+    if (val === "cursor") {
+      void onUpdateSettings({ displayMode: "cursor", displayId: undefined });
+    } else if (val === "primary") {
+      void onUpdateSettings({ displayMode: "primary", displayId: undefined });
+    } else if (val.startsWith("fixed:")) {
+      const id = Number(val.slice("fixed:".length));
+      if (!Number.isNaN(id)) {
+        void onUpdateSettings({ displayMode: "fixed", displayId: id });
+      }
+    }
+  };
 
   const applyHotkey = async (acc: string) => {
     setHotkey(acc);
@@ -398,6 +464,15 @@ export function SettingsModal({
 
                 <div className="settings-group">
                   <div className="group-title">窗口行为</div>
+                  <div className="setting-row">
+                    <span>弹出屏幕</span>
+                    <CustomSelect
+                      className="display-select"
+                      value={displaySelectValue}
+                      options={displayOptions}
+                      onChange={handleDisplaySelectChange}
+                    />
+                  </div>
                   <ToggleSwitch
                     label="启动项目后自动隐藏窗口"
                     checked={settings.hideOnLaunch}
@@ -429,6 +504,87 @@ export function SettingsModal({
                         立即重启
                       </button>
                     </div>
+                  )}
+                </div>
+
+                <div className="settings-group">
+                  <div className="group-title">软件更新</div>
+                  <div className="setting-row">
+                    <span>
+                      当前版本 v{updateState?.currentVersion ?? "0.1.0"}
+                      {updateState?.isPortable ? "（便携版）" : ""}
+                    </span>
+                    <div className="update-actions">
+                      {updateState?.phase === "downloaded" ? (
+                        <button
+                          type="button"
+                          className="btn-primary btn-sm"
+                          onClick={() => void onInstallUpdate()}
+                        >
+                          <ArrowUpCircle size={12} />
+                          <span>重启并安装 v{updateState.latestVersion}</span>
+                        </button>
+                      ) : updateState?.phase === "available" ? (
+                        updateState.isPortable || updateState.isDev ? (
+                          <button
+                            type="button"
+                            className="btn-primary btn-sm"
+                            onClick={() => void onOpenReleasePage()}
+                          >
+                            <ExternalLink size={12} />
+                            <span>前往下载 v{updateState.latestVersion}</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn-primary btn-sm"
+                            onClick={() => void onDownloadUpdate()}
+                          >
+                            <Download size={12} />
+                            <span>立即更新 v{updateState.latestVersion}</span>
+                          </button>
+                        )
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn-ghost btn-sm"
+                          disabled={
+                            updateState?.phase === "checking" ||
+                            updateState?.phase === "downloading"
+                          }
+                          onClick={() => void onCheckUpdates()}
+                        >
+                          <RefreshCw
+                            size={12}
+                            className={updateState?.phase === "checking" ? "spin" : ""}
+                          />
+                          <span>
+                            {updateState?.phase === "checking"
+                              ? "正在检查..."
+                              : updateState?.phase === "downloading"
+                                ? `下载中 ${updateState.progress ?? 0}%`
+                                : "检查更新"}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {updateState?.phase === "downloading" && (
+                    <div className="update-progress-track">
+                      <div
+                        className="update-progress-fill"
+                        style={{ width: `${updateState.progress ?? 0}%` }}
+                      />
+                    </div>
+                  )}
+                  {updateState?.phase === "not-available" && (
+                    <div className="hint-msg">当前已是最新版本</div>
+                  )}
+                  {updateState?.phase === "available" && updateState.releaseNotes && (
+                    <div className="update-notes">{updateState.releaseNotes}</div>
+                  )}
+                  {updateState?.phase === "error" && updateState.error && (
+                    <div className="hint-msg err">{updateState.error}</div>
                   )}
                 </div>
               </>

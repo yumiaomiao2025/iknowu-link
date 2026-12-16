@@ -6,8 +6,13 @@ directories:
 files:
   - out/**/*
   - package.json
+publish:
+  provider: github
+  owner: yumiaomiao2025
+  repo: iknowu-link
 win:
   icon: build/icon.ico
+  verifyUpdateCodeSignature: false
   artifactName: "${productName}-${version}-${arch}-${ext}.${ext}"
   target:
     - target: nsis

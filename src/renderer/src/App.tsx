@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download, Globe, Plus, Search, Settings, SlidersHorizontal } from "lucide-react";
-import type { Category, DeckItem, DeckSettings, DeckState } from "../../shared/types";
+import { ArrowUpCircle, Download, Globe, Plus, Search, Settings, SlidersHorizontal } from "lucide-react";
+import type {
+  Category,
+  DeckItem,
+  DeckSettings,
+  DeckState,
+  DisplayInfo,
+  UpdateState,
+} from "../../shared/types";
 import { ContextMenu } from "./components/ContextMenu";
 import { EditItemModal } from "./components/EditItemModal";
 import { FolderIcon } from "./components/FolderIcon";
@@ -44,7 +51,13 @@ export function App() {
   const [editingItem, setEditingItem] = useState<DeckItem | null>(null);
   const [showSettings, setShowSettings] = useState<boolean>(false);
   const [importing, setImporting] = useState<boolean>(false);
+  const [displays, setDisplays] = useState<DisplayInfo[]>([]);
+  const [updateState, setUpdateState] = useState<UpdateState | null>(null);
 
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const gridWrapRef = useRef<HTMLElement>(null);
+  const isHidingRef = useRef<boolean>(false);
+  const keyboardNavRef = useRef<boolean>(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const tileRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -66,21 +79,40 @@ export function App() {
 
   useEffect(() => {
     void window.deck.getState().then(setState);
+    void window.deck.getDisplays().then(setDisplays);
+    void window.deck.getUpdateState().then(setUpdateState);
+
     const offState = window.deck.onStateChanged((next) => setState(next));
+    const offDisplays = window.deck.onDisplaysChanged((next) => setDisplays(next));
+    const offUpdate = window.deck.onUpdateStateChanged((next) => setUpdateState(next));
     const offShown = window.deck.onShown(() => {
+      // Bypass React state reconciliation for instant (<16ms) visual reveal
+      isHidingRef.current = false;
+      viewportRef.current?.classList.remove("is-hiding");
+      searchInputRef.current?.focus();
+      window.requestAnimationFrame(() => {
+        if (!isHidingRef.current) {
+          searchInputRef.current?.focus();
+        }
+      });
+    });
+    const offHotHide = window.deck.onHotHide(() => {
+      isHidingRef.current = true;
+      viewportRef.current?.classList.add("is-hiding");
+      // Reset transient UI state while hidden so next show() needs zero re-render
       setQuery("");
       setSelectedIndex(0);
       setContextMenu(null);
-      window.requestAnimationFrame(() => {
-        searchInputRef.current?.focus();
-      });
     });
     const offSettings = window.deck.onOpenSettings(() => {
       setShowSettings(true);
     });
     return () => {
       offState();
+      offDisplays();
+      offUpdate();
       offShown();
+      offHotHide();
       offSettings();
     };
   }, []);
@@ -147,17 +179,23 @@ export function App() {
   }, [filteredItems.length]);
 
   useEffect(() => {
+    keyboardNavRef.current = false;
     setSelectedIndex(0);
+    if (gridWrapRef.current) {
+      gridWrapRef.current.scrollTop = 0;
+    }
     tabRefs.current[activeTab]?.scrollIntoView({
-      behavior: "smooth",
+      behavior: "instant",
       inline: "nearest",
       block: "nearest",
     });
   }, [activeTab, query]);
 
   useEffect(() => {
+    if (!keyboardNavRef.current) return;
+    keyboardNavRef.current = false;
     const el = tileRefs.current[selectedIndex];
-    el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    el?.scrollIntoView({ block: "nearest", behavior: "instant" });
   }, [selectedIndex]);
 
   const handleLaunch = useCallback(
@@ -227,6 +265,7 @@ export function App() {
   // Global keyboard handler
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isHidingRef.current) return;
       if (editingItem || showSettings) {
         if (e.key === "Escape") {
           setEditingItem(null);
@@ -263,15 +302,19 @@ export function App() {
 
       if (e.key === "ArrowRight" && allowHorizontal) {
         e.preventDefault();
+        keyboardNavRef.current = true;
         setSelectedIndex((i) => Math.min(filteredItems.length - 1, i + 1));
       } else if (e.key === "ArrowLeft" && allowHorizontal) {
         e.preventDefault();
+        keyboardNavRef.current = true;
         setSelectedIndex((i) => Math.max(0, i - 1));
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
+        keyboardNavRef.current = true;
         setSelectedIndex((i) => Math.min(filteredItems.length - 1, i + columns));
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
+        keyboardNavRef.current = true;
         setSelectedIndex((i) => Math.max(0, i - columns));
       } else if (e.key === "Enter") {
         e.preventDefault();
@@ -420,6 +463,7 @@ export function App() {
 
   return (
     <div
+      ref={viewportRef}
       className="viewport"
       onDragEnter={handleViewportDragEnter}
       onDragOver={handleViewportDragOver}
@@ -493,7 +537,7 @@ export function App() {
         </header>
 
         {/* Main tile grid */}
-        <main className="deck-grid-wrap">
+        <main ref={gridWrapRef} className="deck-grid-wrap">
           {totalItems === 0 ? (
             <div className="empty-state">
               <div className="empty-title">Link 工作台还是空的</div>
@@ -608,7 +652,40 @@ export function App() {
 
         {/* Minimal bottom footer */}
         <footer className="deck-footer">
-          <div className="footer-spacer" />
+          <div className="footer-left">
+            {updateState &&
+              (updateState.phase === "available" ||
+                updateState.phase === "downloading" ||
+                updateState.phase === "downloaded") && (
+                <button
+                  type="button"
+                  className={`footer-update-btn ${updateState.phase === "downloaded" ? "ready" : ""}`}
+                  title={
+                    updateState.phase === "downloaded"
+                      ? "点击重启并安装新版本"
+                      : updateState.phase === "downloading"
+                        ? "正在后台下载新版本..."
+                        : `发现新版本 v${updateState.latestVersion ?? ""}`
+                  }
+                  onClick={() => {
+                    if (updateState.phase === "downloaded") {
+                      void window.deck.installUpdate();
+                    } else {
+                      setShowSettings(true);
+                    }
+                  }}
+                >
+                  <ArrowUpCircle size={12} />
+                  <span>
+                    {updateState.phase === "downloaded"
+                      ? `重启更新 v${updateState.latestVersion ?? ""}`
+                      : updateState.phase === "downloading"
+                        ? `更新中 ${updateState.progress ?? 0}%`
+                        : `发现新版本 v${updateState.latestVersion ?? ""}`}
+                  </span>
+                </button>
+              )}
+          </div>
           <div className="footer-hint">↵ 启动 · Tab 切分组 · Esc 隐藏</div>
           <div className="footer-tools">
             <button
@@ -691,6 +768,8 @@ export function App() {
             settings={state.settings}
             categories={state.categories}
             items={state.items}
+            displays={displays}
+            updateState={updateState}
             onClose={() => setShowSettings(false)}
             onUpdateSettings={async (patch: Partial<DeckSettings>) => {
               const res = await window.deck.updateSettings(patch);
@@ -712,6 +791,13 @@ export function App() {
             onAddUrl={handleAddUrl}
             onClearAll={handleClearAll}
             onRelaunch={() => window.deck.relaunch()}
+            onCheckUpdates={async () => {
+              const next = await window.deck.checkForUpdates();
+              setUpdateState(next);
+            }}
+            onDownloadUpdate={() => window.deck.downloadUpdate()}
+            onInstallUpdate={() => window.deck.installUpdate()}
+            onOpenReleasePage={() => window.deck.openReleasePage()}
           />
         )}
       </div>

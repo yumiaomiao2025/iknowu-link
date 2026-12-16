@@ -1,5 +1,35 @@
 export type ItemKind = "app" | "folder" | "url" | "file";
 export type CategoryMode = "group" | "tag";
+export type DisplayMode = "cursor" | "primary" | "fixed";
+
+export interface DisplayInfo {
+  id: number;
+  label: string;
+  width: number;
+  height: number;
+  isPrimary: boolean;
+}
+
+export type UpdatePhase =
+  | "idle"
+  | "checking"
+  | "available"
+  | "not-available"
+  | "downloading"
+  | "downloaded"
+  | "error";
+
+export interface UpdateState {
+  phase: UpdatePhase;
+  currentVersion: string;
+  latestVersion?: string;
+  releaseNotes?: string;
+  releaseUrl?: string;
+  progress?: number;
+  error?: string;
+  isPortable: boolean;
+  isDev: boolean;
+}
 
 export interface Category {
   id: string;
@@ -30,6 +60,8 @@ export interface DeckSettings {
   hideOnLaunch: boolean;
   showPinned: boolean;
   lowMemoryMode: boolean;
+  displayMode: DisplayMode;
+  displayId?: number;
   opacity: number; // 0.78 ~ 1.0
   columns: 5 | 6;
 }
@@ -75,7 +107,16 @@ export interface DeckBridge {
   relaunch: () => Promise<void>;
   setPinWindow: (pinned: boolean) => Promise<void>;
   getPathForFile: (file: File) => string;
+  getDisplays: () => Promise<DisplayInfo[]>;
+  onDisplaysChanged: (cb: (displays: DisplayInfo[]) => void) => () => void;
   onShown: (cb: () => void) => () => void;
+  onHotHide: (cb: () => void) => () => void;
   onStateChanged: (cb: (state: DeckState) => void) => () => void;
   onOpenSettings: (cb: () => void) => () => void;
+  getUpdateState: () => Promise<UpdateState>;
+  checkForUpdates: () => Promise<UpdateState>;
+  downloadUpdate: () => Promise<void>;
+  installUpdate: () => Promise<void>;
+  openReleasePage: () => Promise<void>;
+  onUpdateStateChanged: (cb: (state: UpdateState) => void) => () => void;
 }
