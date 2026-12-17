@@ -10,6 +10,7 @@ publish:
   provider: github
   owner: yumiaomiao2025
   repo: iknowu-link
+  releaseType: release
 win:
   icon: build/icon.ico
   verifyUpdateCodeSignature: false

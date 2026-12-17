@@ -511,7 +511,7 @@ export function SettingsModal({
                   <div className="group-title">软件更新</div>
                   <div className="setting-row">
                     <span>
-                      当前版本 v{updateState?.currentVersion ?? "0.1.0"}
+                      当前版本 v{updateState?.currentVersion ?? "0.2.0"}
                       {updateState?.isPortable ? "（便携版）" : ""}
                     </span>
                     <div className="update-actions">

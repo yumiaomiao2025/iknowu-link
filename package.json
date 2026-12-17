@@ -1,7 +1,7 @@
 {
   "name": "iknowu-link",
   "productName": "Link",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "极简快捷键呼出式桌面快捷方式工作台",
