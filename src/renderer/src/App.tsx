@@ -14,6 +14,7 @@ import { ContextMenu } from "./components/ContextMenu";
 import { EditItemModal } from "./components/EditItemModal";
 import { FolderIcon } from "./components/FolderIcon";
 import { SettingsModal } from "./components/SettingsModal";
+import { filterAndRankItems } from "./search";
 
 const TILE_DRAG_MIME = "application/x-iknowu-link-tile";
 
@@ -167,9 +168,7 @@ export function App() {
 
   const filteredItems = useMemo(() => {
     const items = state?.items ?? [];
-    const q = query.trim().toLowerCase();
-
-    return items.filter((item) => {
+    const scoped = items.filter((item) => {
       if (activeTab === "pinned" && !item.pinned) return false;
       if (activeTab !== "all" && activeTab !== "pinned") {
         if (activeCategoryObj?.mode === "tag") {
@@ -178,12 +177,9 @@ export function App() {
           return false;
         }
       }
-      if (!q) return true;
-      return (
-        item.name.toLowerCase().includes(q) ||
-        item.target.toLowerCase().includes(q)
-      );
+      return true;
     });
+    return filterAndRankItems(scoped, query);
   }, [state?.items, activeTab, activeCategoryObj, query]);
 
   useEffect(() => {
@@ -285,6 +281,7 @@ export function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (isHidingRef.current) return;
+      if (e.isComposing || e.keyCode === 229) return;
       if (editingItem || showSettings) {
         if (e.key === "Escape") {
           setEditingItem(null);
@@ -316,22 +313,21 @@ export function App() {
 
       if (filteredItems.length === 0) return;
 
-      const isInputFocused = document.activeElement === searchInputRef.current;
-      const allowHorizontal = !isInputFocused || query.length === 0;
+      const hasModifier = e.ctrlKey || e.altKey || e.metaKey || e.shiftKey;
 
-      if (e.key === "ArrowRight" && allowHorizontal) {
+      if (e.key === "ArrowRight" && !hasModifier) {
         e.preventDefault();
         keyboardNavRef.current = true;
         setSelectedIndex((i) => Math.min(filteredItems.length - 1, i + 1));
-      } else if (e.key === "ArrowLeft" && allowHorizontal) {
+      } else if (e.key === "ArrowLeft" && !hasModifier) {
         e.preventDefault();
         keyboardNavRef.current = true;
         setSelectedIndex((i) => Math.max(0, i - 1));
-      } else if (e.key === "ArrowDown") {
+      } else if (e.key === "ArrowDown" && !hasModifier) {
         e.preventDefault();
         keyboardNavRef.current = true;
         setSelectedIndex((i) => Math.min(filteredItems.length - 1, i + columns));
-      } else if (e.key === "ArrowUp") {
+      } else if (e.key === "ArrowUp" && !hasModifier) {
         e.preventDefault();
         keyboardNavRef.current = true;
         setSelectedIndex((i) => Math.max(0, i - columns));

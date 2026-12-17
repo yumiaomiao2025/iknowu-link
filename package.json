@@ -20,7 +20,8 @@
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
-    "lucide-react": "^1.42.0"
+    "lucide-react": "^1.42.0",
+    "pinyin-match": "^1.2.10"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

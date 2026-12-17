@@ -14,6 +14,9 @@ importers:
       lucide-react:
         specifier: ^1.42.0
         version: 1.90.0(@types/react@19.3.3)(react@19.3.1)
+      pinyin-match:
+        specifier: ^1.2.10
+        version: 1.2.10
     devDependencies:
       '@types/node':
         specifier: ^22.0.0
@@ -1446,6 +1449,9 @@ packages:
   picomatch@4.0.7:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
+
+  pinyin-match@1.2.10:
+    resolution: {integrity: sha512-Xo1uMd9n56/xP2EAn7yfApnTmAGCLGqxFIm1fuOnSMty0xhqRF3+ZwVjp2yWFD/alv60RUWa/cZoQSeTSp1HxA==}
 
   pkijs@3.4.3:
     resolution: {integrity: sha512-V9kOzaItwDgqlryhXysQsAXUEKi5O7kqWUaP3dXI7MLvkPqWWMb4wVb1QAtmEDCKI+XIAINsZoNKMFF7sZb1eg==}
@@ -3233,6 +3239,8 @@ snapshots:
   picocolors@1.1.1: {}
 
   picomatch@4.0.7: {}
+
+  pinyin-match@1.2.10: {}
 
   pkijs@3.4.3:
     dependencies:
