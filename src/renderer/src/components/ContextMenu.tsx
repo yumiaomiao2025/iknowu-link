@@ -1,11 +1,13 @@
 import { useEffect, useRef } from "react";
 import { ExternalLink, FolderOpen, Pencil, Star, Trash2, XCircle } from "lucide-react";
-import type { Category, DeckItem } from "../../../shared/types";
+import { localizeCategoryName, t } from "../../../shared/i18n";
+import type { Category, DeckItem, Locale } from "../../../shared/types";
 
 interface ContextMenuProps {
   x: number;
   y: number;
   item: DeckItem;
+  locale: Locale;
   showPinned: boolean;
   activeTagCategory?: Category;
   onClose: () => void;
@@ -21,6 +23,7 @@ export function ContextMenu({
   x,
   y,
   item,
+  locale,
   showPinned,
   activeTagCategory,
   onClose,
@@ -73,7 +76,7 @@ export function ContextMenu({
         }}
       >
         <ExternalLink size={13} />
-        <span>启动</span>
+        <span>{t(locale, "ctx.launch")}</span>
       </button>
       {showPinned && (
         <button
@@ -85,7 +88,7 @@ export function ContextMenu({
           }}
         >
           <Star size={13} fill={item.pinned ? "currentColor" : "none"} />
-          <span>{item.pinned ? "移出「常用」" : "加入「常用」"}</span>
+          <span>{t(locale, item.pinned ? "ctx.unpin" : "ctx.pin")}</span>
         </button>
       )}
       {activeTagCategory && onRemoveFromTag && (
@@ -98,7 +101,11 @@ export function ContextMenu({
           }}
         >
           <XCircle size={13} />
-          <span>移出「{activeTagCategory.name}」标签</span>
+          <span>
+            {t(locale, "ctx.removeFromTag", {
+              name: localizeCategoryName(activeTagCategory, locale),
+            })}
+          </span>
         </button>
       )}
       <button
@@ -110,7 +117,7 @@ export function ContextMenu({
         }}
       >
         <Pencil size={13} />
-        <span>编辑名称与分组</span>
+        <span>{t(locale, "ctx.edit")}</span>
       </button>
       {!isWebUrl && (
         <button
@@ -122,7 +129,7 @@ export function ContextMenu({
           }}
         >
           <FolderOpen size={13} />
-          <span>打开所在位置</span>
+          <span>{t(locale, "ctx.reveal")}</span>
         </button>
       )}
       <div className="context-divider" />
@@ -135,7 +142,7 @@ export function ContextMenu({
         }}
       >
         <Trash2 size={13} />
-        <span>移除快捷方式</span>
+        <span>{t(locale, "ctx.delete")}</span>
       </button>
     </div>
   );

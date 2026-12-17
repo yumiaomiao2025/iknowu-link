@@ -20,12 +20,15 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { localizeCategoryName, t } from "../../../shared/i18n";
 import type {
   Category,
   CategoryMode,
   DeckItem,
   DeckSettings,
   DisplayInfo,
+  LanguageMode,
+  Locale,
   UpdateState,
 } from "../../../shared/types";
 import { CustomSelect } from "./CustomSelect";
@@ -43,6 +46,7 @@ interface SettingsModalProps {
   items: DeckItem[];
   displays: DisplayInfo[];
   updateState: UpdateState | null;
+  locale: Locale;
   onClose: () => void;
   onUpdateSettings: (patch: Partial<DeckSettings>) => Promise<{ ok: boolean; error?: string }>;
   onSaveCategories: (categories: Category[]) => Promise<void>;
@@ -87,6 +91,7 @@ export function SettingsModal({
   items,
   displays,
   updateState,
+  locale,
   onClose,
   onUpdateSettings,
   onSaveCategories,
@@ -166,9 +171,9 @@ export function SettingsModal({
 
   const catNameById = useMemo(() => {
     const map = new Map<string, string>();
-    for (const c of localCats) map.set(c.id, c.name);
+    for (const c of localCats) map.set(c.id, localizeCategoryName(c, locale));
     return map;
-  }, [localCats]);
+  }, [localCats, locale]);
 
   const displaySelectValue =
     settings.displayMode === "fixed" && settings.displayId !== undefined
@@ -179,11 +184,13 @@ export function SettingsModal({
 
   const displayOptions = useMemo(() => {
     const opts = [
-      { value: "cursor", label: "跟随鼠标所在屏幕" },
-      { value: "primary", label: "始终在主屏幕" },
+      { value: "cursor", label: t(locale, "settings.displayCursor") },
+      { value: "primary", label: t(locale, "settings.displayPrimary") },
     ];
     displays.forEach((d, idx) => {
-      const role = d.isPrimary ? "主屏" : `副屏 ${idx}`;
+      const role = d.isPrimary
+        ? t(locale, "settings.displayPrimaryTag")
+        : t(locale, "settings.displaySecondaryTag", { index: idx });
       opts.push({
         value: `fixed:${d.id}`,
         label: `${role} · ${d.label} (${d.width}×${d.height})`,
@@ -196,11 +203,11 @@ export function SettingsModal({
     ) {
       opts.push({
         value: `fixed:${settings.displayId}`,
-        label: "已断开的显示器（当前回退主屏）",
+        label: t(locale, "settings.displayDisconnected"),
       });
     }
     return opts;
-  }, [displays, settings.displayMode, settings.displayId]);
+  }, [displays, settings.displayMode, settings.displayId, locale]);
 
   const handleDisplaySelectChange = (val: string) => {
     if (val === "cursor") {
@@ -219,10 +226,15 @@ export function SettingsModal({
     setHotkey(acc);
     const res = await onUpdateSettings({ hotkey: acc });
     if (res.ok) {
-      setHotkeyMsg({ type: "ok", text: `已生效：${acc.replace("CommandOrControl", "Ctrl")}` });
+      setHotkeyMsg({
+        type: "ok",
+        text: t(locale, "settings.hotkeyApplied", {
+          hotkey: acc.replace("CommandOrControl", "Ctrl"),
+        }),
+      });
     } else {
       setHotkey(settings.hotkey);
-      setHotkeyMsg({ type: "err", text: res.error || "快捷键设置失败" });
+      setHotkeyMsg({ type: "err", text: res.error || t(locale, "settings.hotkeyFailed") });
     }
   };
 
@@ -343,7 +355,7 @@ export function SettingsModal({
       <div className="modal-card modal-settings" onMouseDown={(e) => e.stopPropagation()}>
         {/* Left Navigation Rail */}
         <aside className="settings-sidebar">
-          <div className="settings-brand">Link 设置</div>
+          <div className="settings-brand">{t(locale, "settings.brand")}</div>
           <nav className="settings-nav">
             <button
               type="button"
@@ -351,7 +363,7 @@ export function SettingsModal({
               onClick={() => setTab("general")}
             >
               <Sliders size={14} />
-              <span>常规与外观</span>
+              <span>{t(locale, "settings.navGeneral")}</span>
             </button>
             <button
               type="button"
@@ -359,7 +371,7 @@ export function SettingsModal({
               onClick={() => setTab("categories")}
             >
               <Layers size={14} />
-              <span>分组与归类</span>
+              <span>{t(locale, "settings.navCategories")}</span>
             </button>
             <button
               type="button"
@@ -370,10 +382,12 @@ export function SettingsModal({
               }}
             >
               <Database size={14} />
-              <span>导入与数据</span>
+              <span>{t(locale, "settings.navData")}</span>
             </button>
           </nav>
-          <div className="settings-sidebar-foot">共收录 {items.length} 项</div>
+          <div className="settings-sidebar-foot">
+            {t(locale, "settings.totalItems", { count: items.length })}
+          </div>
         </aside>
 
         {/* Right Content Pane */}
@@ -381,12 +395,17 @@ export function SettingsModal({
           <div className="settings-main-header">
             <span>
               {tab === "general"
-                ? "常规与外观"
+                ? t(locale, "settings.headGeneral")
                 : tab === "categories"
-                  ? "分组管理与拖拽归类"
-                  : "导入与数据管理"}
+                  ? t(locale, "settings.headCategories")
+                  : t(locale, "settings.headData")}
             </span>
-            <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭">
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={onClose}
+              aria-label={t(locale, "settings.close")}
+            >
               <X size={14} />
             </button>
           </div>
@@ -395,7 +414,7 @@ export function SettingsModal({
             {tab === "general" && (
               <>
                 <div className="settings-group">
-                  <div className="group-title">全局呼出快捷键</div>
+                  <div className="group-title">{t(locale, "settings.hotkeyGroup")}</div>
                   <div className="hotkey-controls">
                     <button
                       type="button"
@@ -407,16 +426,18 @@ export function SettingsModal({
                       onKeyDown={recording ? handleHotkeyKeyDown : undefined}
                       onBlur={() => setRecording(false)}
                     >
-                      {recording ? "请直接按下组合键..." : hotkey.replace("CommandOrControl", "Ctrl")}
+                      {recording
+                        ? t(locale, "settings.hotkeyRecording")
+                        : hotkey.replace("CommandOrControl", "Ctrl")}
                     </button>
                     <button
                       type="button"
                       className="btn-ghost btn-sm"
-                      title="恢复默认 Alt + Q"
+                      title={t(locale, "settings.hotkeyResetTitle")}
                       onClick={() => void applyHotkey("Alt+Q")}
                     >
                       <RotateCcw size={12} />
-                      <span>默认 Alt+Q</span>
+                      <span>{t(locale, "settings.hotkeyDefault")}</span>
                     </button>
                   </div>
                   {hotkeyMsg && (
@@ -427,9 +448,30 @@ export function SettingsModal({
                 </div>
 
                 <div className="settings-group">
-                  <div className="group-title">网格与外观</div>
+                  <div className="group-title">{t(locale, "settings.appearanceGroup")}</div>
                   <div className="setting-row">
-                    <span>每行显示列数</span>
+                    <span>{t(locale, "settings.language")}</span>
+                    <div className="segmented">
+                      {(
+                        [
+                          { id: "system", label: t(locale, "settings.langSystem") },
+                          { id: "zh-CN", label: t(locale, "settings.langZh") },
+                          { id: "en", label: t(locale, "settings.langEn") },
+                        ] as Array<{ id: LanguageMode; label: string }>
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`seg-btn ${(settings.language ?? "system") === opt.id ? "active" : ""}`}
+                          onClick={() => void onUpdateSettings({ language: opt.id })}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="setting-row">
+                    <span>{t(locale, "settings.columns")}</span>
                     <div className="segmented">
                       {([5, 6] as const).map((cols) => (
                         <button
@@ -438,13 +480,17 @@ export function SettingsModal({
                           className={`seg-btn ${settings.columns === cols ? "active" : ""}`}
                           onClick={() => void onUpdateSettings({ columns: cols })}
                         >
-                          {cols} 列
+                          {t(locale, "settings.columnsOption", { count: cols })}
                         </button>
                       ))}
                     </div>
                   </div>
                   <div className="setting-row">
-                    <span>窗口不透明度（{Math.round(settings.opacity * 100)}%）</span>
+                    <span>
+                      {t(locale, "settings.opacity", {
+                        percent: Math.round(settings.opacity * 100),
+                      })}
+                    </span>
                     <input
                       type="range"
                       className="opacity-slider"
@@ -463,9 +509,9 @@ export function SettingsModal({
                 </div>
 
                 <div className="settings-group">
-                  <div className="group-title">窗口行为</div>
+                  <div className="group-title">{t(locale, "settings.windowGroup")}</div>
                   <div className="setting-row">
-                    <span>弹出屏幕</span>
+                    <span>{t(locale, "settings.displayTarget")}</span>
                     <CustomSelect
                       className="display-select"
                       value={displaySelectValue}
@@ -474,45 +520,47 @@ export function SettingsModal({
                     />
                   </div>
                   <ToggleSwitch
-                    label="启动项目后自动隐藏窗口"
+                    label={t(locale, "settings.hideOnLaunch")}
                     checked={settings.hideOnLaunch}
                     onChange={(next) => void onUpdateSettings({ hideOnLaunch: next })}
                   />
                   <ToggleSwitch
-                    label="点击窗口外部时自动隐藏"
+                    label={t(locale, "settings.hideOnBlur")}
                     checked={settings.hideOnBlur}
                     onChange={(next) => void onUpdateSettings({ hideOnBlur: next })}
                   />
                   <ToggleSwitch
-                    label="开机自动启动"
+                    label={t(locale, "settings.autoStart")}
                     checked={settings.autoStart}
                     onChange={(next) => void onUpdateSettings({ autoStart: next })}
                   />
                   <ToggleSwitch
-                    label="低内存模式（关闭硬件加速）"
+                    label={t(locale, "settings.lowMemory")}
                     checked={settings.lowMemoryMode}
                     onChange={(next) => void onUpdateSettings({ lowMemoryMode: next })}
                   />
                   {settings.lowMemoryMode !== initialLowMemory && (
                     <div className="restart-banner">
-                      <span>切换硬件加速模式需重启后生效</span>
+                      <span>{t(locale, "settings.restartHint")}</span>
                       <button
                         type="button"
                         className="btn-primary btn-sm"
                         onClick={() => void onRelaunch()}
                       >
-                        立即重启
+                        {t(locale, "settings.restartNow")}
                       </button>
                     </div>
                   )}
                 </div>
 
                 <div className="settings-group">
-                  <div className="group-title">软件更新</div>
+                  <div className="group-title">{t(locale, "settings.updateGroup")}</div>
                   <div className="setting-row">
                     <span>
-                      当前版本 v{updateState?.currentVersion ?? "0.2.0"}
-                      {updateState?.isPortable ? "（便携版）" : ""}
+                      {t(locale, "settings.currentVersion", {
+                        version: updateState?.currentVersion ?? "0.2.0",
+                      })}
+                      {updateState?.isPortable ? t(locale, "settings.portableTag") : ""}
                     </span>
                     <div className="update-actions">
                       {updateState?.phase === "downloaded" ? (
@@ -522,7 +570,11 @@ export function SettingsModal({
                           onClick={() => void onInstallUpdate()}
                         >
                           <ArrowUpCircle size={12} />
-                          <span>重启并安装 v{updateState.latestVersion}</span>
+                          <span>
+                            {t(locale, "settings.installUpdate", {
+                              version: updateState.latestVersion ?? "",
+                            })}
+                          </span>
                         </button>
                       ) : updateState?.phase === "available" ? (
                         updateState.isPortable || updateState.isDev ? (
@@ -532,7 +584,11 @@ export function SettingsModal({
                             onClick={() => void onOpenReleasePage()}
                           >
                             <ExternalLink size={12} />
-                            <span>前往下载 v{updateState.latestVersion}</span>
+                            <span>
+                              {t(locale, "settings.openDownload", {
+                                version: updateState.latestVersion ?? "",
+                              })}
+                            </span>
                           </button>
                         ) : (
                           <button
@@ -541,7 +597,11 @@ export function SettingsModal({
                             onClick={() => void onDownloadUpdate()}
                           >
                             <Download size={12} />
-                            <span>立即更新 v{updateState.latestVersion}</span>
+                            <span>
+                              {t(locale, "settings.downloadNow", {
+                                version: updateState.latestVersion ?? "",
+                              })}
+                            </span>
                           </button>
                         )
                       ) : (
@@ -560,10 +620,12 @@ export function SettingsModal({
                           />
                           <span>
                             {updateState?.phase === "checking"
-                              ? "正在检查..."
+                              ? t(locale, "settings.checkingUpdate")
                               : updateState?.phase === "downloading"
-                                ? `下载中 ${updateState.progress ?? 0}%`
-                                : "检查更新"}
+                                ? t(locale, "settings.downloadingUpdate", {
+                                    progress: updateState.progress ?? 0,
+                                  })
+                                : t(locale, "settings.checkUpdate")}
                           </span>
                         </button>
                       )}
@@ -578,7 +640,7 @@ export function SettingsModal({
                     </div>
                   )}
                   {updateState?.phase === "not-available" && (
-                    <div className="hint-msg">当前已是最新版本</div>
+                    <div className="hint-msg">{t(locale, "settings.upToDate")}</div>
                   )}
                   {updateState?.phase === "available" && updateState.releaseNotes && (
                     <div className="update-notes">{updateState.releaseNotes}</div>
@@ -594,19 +656,19 @@ export function SettingsModal({
               <div className="organizer-layout">
                 {/* Left: Category Drop Buckets + Drag-Reorder + Eye Toggle */}
                 <div className="organizer-buckets">
-                  <div className="group-title">分组（拖入归类 / 拖动手柄排序）</div>
+                  <div className="group-title">{t(locale, "settings.catBucketTitle")}</div>
                   <div className="bucket-list">
-                    {/* Built-in: 全部 (cannot delete) */}
+                    {/* Built-in: All (cannot delete) */}
                     <button
                       type="button"
                       className={`bucket-row ${viewCatFilter === "all" ? "active" : ""}`}
                       onClick={() => setViewCatFilter("all")}
                     >
-                      <span className="bucket-name">全部</span>
+                      <span className="bucket-name">{t(locale, "tab.all")}</span>
                       <span className="bucket-count">{countByCat.all}</span>
                     </button>
 
-                    {/* Built-in: 常用 (eye toggle, cannot delete) */}
+                    {/* Built-in: Pinned (eye toggle, cannot delete) */}
                     <div
                       className={[
                         "bucket-row",
@@ -631,7 +693,7 @@ export function SettingsModal({
                         void handleDropItemOnCategory("pinned");
                       }}
                     >
-                      <span className="bucket-name">★ 常用</span>
+                      <span className="bucket-name">{t(locale, "settings.catPinnedName")}</span>
                       <div className="bucket-right" onClick={(e) => e.stopPropagation()}>
                         <span className={`bucket-count ${!settings.showPinned ? "hide-when-always" : ""}`}>
                           {countByCat.pinned}
@@ -640,7 +702,12 @@ export function SettingsModal({
                           <button
                             type="button"
                             className="mini-btn"
-                            title={settings.showPinned ? "在顶部栏隐藏「常用」" : "在顶部栏显示「常用」"}
+                            title={t(
+                              locale,
+                              settings.showPinned
+                                ? "settings.catHidePinned"
+                                : "settings.catShowPinned"
+                            )}
                             onClick={() =>
                               void onUpdateSettings({ showPinned: !settings.showPinned })
                             }
@@ -651,9 +718,10 @@ export function SettingsModal({
                       </div>
                     </div>
 
-                    {/* User multi-belong tags (right after 常用, above divider) */}
+                    {/* User multi-belong tags (right after Pinned, above divider) */}
                     {tagCats.map((cat) => {
                       const isHidden = Boolean(cat.hidden);
+                      const displayName = localizeCategoryName(cat, locale);
                       return (
                         <div
                           key={cat.id}
@@ -682,7 +750,7 @@ export function SettingsModal({
                             } else if (
                               dragCatId &&
                               dragCatId !== cat.id &&
-                              tagCats.some((t) => t.id === dragCatId)
+                              tagCats.some((tCat) => tCat.id === dragCatId)
                             ) {
                               e.preventDefault();
                               setHoverReorderCatId(cat.id);
@@ -704,7 +772,7 @@ export function SettingsModal({
                             setDragCatId(null);
                             setHoverReorderCatId(null);
                           }}
-                          title="多归属标签：拖入链接不会移出原分类；按住可上下拖排序"
+                          title={t(locale, "settings.catTagTooltip")}
                         >
                           {editingCatId === cat.id ? (
                             <div
@@ -725,14 +793,14 @@ export function SettingsModal({
                                 type="button"
                                 className="mini-btn"
                                 onClick={() => void handleSaveRename(cat.id)}
-                                title="保存"
+                                title={t(locale, "settings.catSave")}
                               >
                                 <Check size={12} />
                               </button>
                             </div>
                           ) : (
                             <>
-                              <span className="bucket-name">{cat.name}</span>
+                              <span className="bucket-name">{displayName}</span>
                               <div
                                 className="bucket-right"
                                 onClick={(e) => e.stopPropagation()}
@@ -741,14 +809,20 @@ export function SettingsModal({
                                   {countByCat[cat.id] ?? 0}
                                 </span>
                                 <div className={`bucket-hover-actions ${isHidden ? "show-eye-only" : ""}`}>
-                                  <span className="mini-btn drag-handle" title="按住上下拖拽排序">
+                                  <span
+                                    className="mini-btn drag-handle"
+                                    title={t(locale, "settings.catDragSort")}
+                                  >
                                     <GripVertical size={11} />
                                   </span>
                                   <button
                                     type="button"
                                     className="mini-btn eye-btn"
                                     onClick={() => void handleToggleCatHidden(cat)}
-                                    title={isHidden ? "在顶部栏显示" : "在顶部栏隐藏"}
+                                    title={t(
+                                      locale,
+                                      isHidden ? "settings.catShowTab" : "settings.catHideTab"
+                                    )}
                                   >
                                     {isHidden ? <EyeOff size={11} /> : <Eye size={11} />}
                                   </button>
@@ -757,9 +831,9 @@ export function SettingsModal({
                                     className="mini-btn"
                                     onClick={() => {
                                       setEditingCatId(cat.id);
-                                      setEditingCatName(cat.name);
+                                      setEditingCatName(displayName);
                                     }}
-                                    title="重命名"
+                                    title={t(locale, "settings.catRename")}
                                   >
                                     <Pencil size={10} />
                                   </button>
@@ -767,7 +841,7 @@ export function SettingsModal({
                                     type="button"
                                     className="mini-btn danger"
                                     onClick={() => void handleRemoveCategory(cat)}
-                                    title="删除标签"
+                                    title={t(locale, "settings.catDeleteTag")}
                                   >
                                     <Trash2 size={10} />
                                   </button>
@@ -785,6 +859,7 @@ export function SettingsModal({
                     {groupCats.map((cat) => {
                       const canDelete = exclusiveGroupCount > 1;
                       const isHidden = Boolean(cat.hidden);
+                      const displayName = localizeCategoryName(cat, locale);
                       return (
                         <div
                           key={cat.id}
@@ -835,7 +910,7 @@ export function SettingsModal({
                             setDragCatId(null);
                             setHoverReorderCatId(null);
                           }}
-                          title="独占分类：拖入链接将移动到此分类；按住可上下拖排序"
+                          title={t(locale, "settings.catGroupTooltip")}
                         >
                           {editingCatId === cat.id ? (
                             <div
@@ -856,14 +931,14 @@ export function SettingsModal({
                                 type="button"
                                 className="mini-btn"
                                 onClick={() => void handleSaveRename(cat.id)}
-                                title="保存"
+                                title={t(locale, "settings.catSave")}
                               >
                                 <Check size={12} />
                               </button>
                             </div>
                           ) : (
                             <>
-                              <span className="bucket-name">{cat.name}</span>
+                              <span className="bucket-name">{displayName}</span>
                               <div
                                 className="bucket-right"
                                 onClick={(e) => e.stopPropagation()}
@@ -872,14 +947,20 @@ export function SettingsModal({
                                   {countByCat[cat.id] ?? 0}
                                 </span>
                                 <div className={`bucket-hover-actions ${isHidden ? "show-eye-only" : ""}`}>
-                                  <span className="mini-btn drag-handle" title="按住上下拖拽排序">
+                                  <span
+                                    className="mini-btn drag-handle"
+                                    title={t(locale, "settings.catDragSort")}
+                                  >
                                     <GripVertical size={11} />
                                   </span>
                                   <button
                                     type="button"
                                     className="mini-btn eye-btn"
                                     onClick={() => void handleToggleCatHidden(cat)}
-                                    title={isHidden ? "在顶部栏显示" : "在顶部栏隐藏"}
+                                    title={t(
+                                      locale,
+                                      isHidden ? "settings.catShowTab" : "settings.catHideTab"
+                                    )}
                                   >
                                     {isHidden ? <EyeOff size={11} /> : <Eye size={11} />}
                                   </button>
@@ -888,9 +969,9 @@ export function SettingsModal({
                                     className="mini-btn"
                                     onClick={() => {
                                       setEditingCatId(cat.id);
-                                      setEditingCatName(cat.name);
+                                      setEditingCatName(displayName);
                                     }}
-                                    title="重命名"
+                                    title={t(locale, "settings.catRename")}
                                   >
                                     <Pencil size={10} />
                                   </button>
@@ -899,7 +980,7 @@ export function SettingsModal({
                                       type="button"
                                       className="mini-btn danger"
                                       onClick={() => void handleRemoveCategory(cat)}
-                                      title="删除分类"
+                                      title={t(locale, "settings.catDeleteGroup")}
                                     >
                                       <Trash2 size={10} />
                                     </button>
@@ -916,27 +997,32 @@ export function SettingsModal({
                   <div className="add-cat-box">
                     <div
                       className="mode-toggle-mini"
-                      title="分类：每项只属一个分类；标签：像常用一样可多归属共存"
+                      title={t(locale, "settings.catModeTooltip")}
                     >
                       <button
                         type="button"
                         className={newCatMode === "group" ? "active" : ""}
                         onClick={() => setNewCatMode("group")}
                       >
-                        分类
+                        {t(locale, "settings.catModeGroup")}
                       </button>
                       <button
                         type="button"
                         className={newCatMode === "tag" ? "active" : ""}
                         onClick={() => setNewCatMode("tag")}
                       >
-                        标签
+                        {t(locale, "settings.catModeTag")}
                       </button>
                     </div>
                     <div className="add-cat-compact">
                       <input
                         type="text"
-                        placeholder={newCatMode === "tag" ? "新标签名..." : "新分类名..."}
+                        placeholder={t(
+                          locale,
+                          newCatMode === "tag"
+                            ? "settings.catNewTagPlaceholder"
+                            : "settings.catNewGroupPlaceholder"
+                        )}
                         value={newCatName}
                         onChange={(e) => setNewCatName(e.target.value)}
                         onKeyDown={(e) => {
@@ -950,7 +1036,7 @@ export function SettingsModal({
                         type="button"
                         className="icon-btn"
                         onClick={() => void handleAddCategory()}
-                        title="添加"
+                        title={t(locale, "settings.catAddTitle")}
                       >
                         <Plus size={13} />
                       </button>
@@ -962,15 +1048,23 @@ export function SettingsModal({
                 <div className="organizer-items">
                   <div className="group-title">
                     {activeViewCat?.mode === "tag"
-                      ? `${activeViewCat.name}（多归属标签，共 ${organizerItems.length} 项）`
-                      : `按住拖拽到左侧分组（${organizerItems.length}）`}
+                      ? t(locale, "settings.catRightTagTitle", {
+                          name: localizeCategoryName(activeViewCat, locale),
+                          count: organizerItems.length,
+                        })
+                      : t(locale, "settings.catRightGroupTitle", {
+                          count: organizerItems.length,
+                        })}
                   </div>
                   <div className="org-item-list">
                     {organizerItems.length === 0 ? (
                       <div className="org-empty">
-                        {activeViewCat?.mode === "tag"
-                          ? "将「全部」或其他分类里的链接拖到左侧此标签即可加入"
-                          : "该分组暂无项目"}
+                        {t(
+                          locale,
+                          activeViewCat?.mode === "tag"
+                            ? "settings.catEmptyTag"
+                            : "settings.catEmptyGroup"
+                        )}
                       </div>
                     ) : (
                       organizerItems.map((item) => {
@@ -1010,7 +1104,7 @@ export function SettingsModal({
                               <button
                                 type="button"
                                 className="mini-btn danger"
-                                title="移出此标签（保留原链接）"
+                                title={t(locale, "settings.catRemoveFromTagTitle")}
                                 onClick={() => void handleRemoveFromTagView(item)}
                               >
                                 <X size={11} />
@@ -1019,7 +1113,12 @@ export function SettingsModal({
                               <button
                                 type="button"
                                 className={`mini-btn star ${item.pinned ? "pinned" : ""}`}
-                                title={item.pinned ? "移出常用" : "加入常用"}
+                                title={t(
+                                  locale,
+                                  item.pinned
+                                    ? "settings.catUnpinTitle"
+                                    : "settings.catPinTitle"
+                                )}
                                 onClick={() =>
                                   void onUpdateItem(item.id, { pinned: !item.pinned })
                                 }
@@ -1039,34 +1138,34 @@ export function SettingsModal({
             {tab === "data" && (
               <>
                 <div className="settings-group">
-                  <div className="group-title">快捷方式导入与维护</div>
+                  <div className="group-title">{t(locale, "settings.dataImportGroup")}</div>
                   <div className="quick-add-grid">
                     <button type="button" className="btn-ghost btn-sm" onClick={() => void onImportDesktop()}>
                       <Download size={13} />
-                      <span>扫描桌面快捷方式</span>
+                      <span>{t(locale, "settings.dataScanDesktop")}</span>
                     </button>
                     <button type="button" className="btn-ghost btn-sm" onClick={() => void onRefreshIcons()}>
                       <RefreshCw size={13} />
-                      <span>刷新全部高清图标</span>
+                      <span>{t(locale, "settings.dataRefreshIcons")}</span>
                     </button>
                     <button type="button" className="btn-ghost btn-sm" onClick={() => void onPickFiles()}>
                       <Plus size={13} />
-                      <span>添加软件 / 文件</span>
+                      <span>{t(locale, "settings.dataAddFiles")}</span>
                     </button>
                     <button type="button" className="btn-ghost btn-sm" onClick={() => void onPickFolder()}>
                       <FolderPlus size={13} />
-                      <span>添加文件夹</span>
+                      <span>{t(locale, "settings.dataAddFolder")}</span>
                     </button>
                   </div>
                 </div>
 
                 <div className="settings-group">
-                  <div className="group-title">手动添加网址链接</div>
+                  <div className="group-title">{t(locale, "settings.dataUrlGroup")}</div>
                   <form className="url-form" onSubmit={(e) => void handleAddUrlSubmit(e)}>
                     <div className="url-form-row">
                       <input
                         type="text"
-                        placeholder="名称（如：GitHub）"
+                        placeholder={t(locale, "settings.dataUrlNamePlaceholder")}
                         value={urlName}
                         onChange={(e) => setUrlName(e.target.value)}
                       />
@@ -1075,7 +1174,7 @@ export function SettingsModal({
                         value={urlCatId}
                         options={localCats.map((c) => ({
                           value: c.id,
-                          label: c.name,
+                          label: localizeCategoryName(c, locale),
                         }))}
                         onChange={setUrlCatId}
                       />
@@ -1083,20 +1182,20 @@ export function SettingsModal({
                     <div className="url-form-row">
                       <input
                         type="text"
-                        placeholder="网址（如：https://github.com）"
+                        placeholder={t(locale, "settings.dataUrlPlaceholder")}
                         value={urlValue}
                         onChange={(e) => setUrlValue(e.target.value)}
                       />
                       <button type="submit" className="btn-primary btn-sm url-side-control">
                         <Globe size={12} />
-                        <span>添加网址</span>
+                        <span>{t(locale, "settings.dataAddUrl")}</span>
                       </button>
                     </div>
                   </form>
                 </div>
 
                 <div className="settings-group danger-zone">
-                  <div className="group-title">重置工作台</div>
+                  <div className="group-title">{t(locale, "settings.dataResetGroup")}</div>
                   {!confirmClear ? (
                     <button
                       type="button"
@@ -1105,18 +1204,20 @@ export function SettingsModal({
                       onClick={() => setConfirmClear(true)}
                     >
                       <Trash2 size={12} />
-                      <span>清空全部快捷方式（{items.length}）</span>
+                      <span>{t(locale, "settings.dataClearAll", { count: items.length })}</span>
                     </button>
                   ) : (
                     <div className="confirm-clear-row">
-                      <span>确认清空全部 {items.length} 项？（不会删除电脑原文件）</span>
+                      <span>
+                        {t(locale, "settings.dataConfirmClear", { count: items.length })}
+                      </span>
                       <div className="confirm-clear-btns">
                         <button
                           type="button"
                           className="btn-ghost btn-sm"
                           onClick={() => setConfirmClear(false)}
                         >
-                          取消
+                          {t(locale, "edit.cancel")}
                         </button>
                         <button
                           type="button"
@@ -1125,7 +1226,7 @@ export function SettingsModal({
                             void onClearAll().then(() => setConfirmClear(false));
                           }}
                         >
-                          确认清空
+                          {t(locale, "settings.dataConfirmBtn")}
                         </button>
                       </div>
                     </div>

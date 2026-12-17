@@ -4,7 +4,7 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "极简快捷键呼出式桌面快捷方式工作台",
+  "description": "Minimal Windows hotkey launcher & shortcut deck | 极简 Windows 快捷键呼出式快捷方式工作台",
   "license": "MIT",
   "author": "iknowu",
   "main": "out/main/index.js",

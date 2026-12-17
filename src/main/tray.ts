@@ -1,4 +1,10 @@
 import { Menu, Tray, nativeImage } from "electron";
+import { t } from "../shared/i18n";
+import type { Locale } from "../shared/types";
+
+export type AppTray = Tray & {
+  updateTrayMenu: (hotkey: string, locale: Locale) => void;
+};
 
 interface TrayCallbacks {
   onToggle: () => void;
@@ -55,25 +61,28 @@ function buildTrayIcon() {
   return nativeImage.createFromBitmap(buf, { width: size, height: size });
 }
 
-export function createAppTray(hotkey: string, callbacks: TrayCallbacks): Tray {
-  const tray = new Tray(buildTrayIcon());
-  tray.setToolTip(`Link (${hotkey})`);
+export function createAppTray(
+  hotkey: string,
+  locale: Locale,
+  callbacks: TrayCallbacks
+): AppTray {
+  const tray = new Tray(buildTrayIcon()) as AppTray;
 
-  const updateMenu = (currentHotkey: string) => {
+  const updateMenu = (currentHotkey: string, currentLocale: Locale) => {
     tray.setToolTip(`Link (${currentHotkey})`);
     const menu = Menu.buildFromTemplate([
-      { label: `显示 Link (${currentHotkey})`, click: callbacks.onToggle },
-      { label: "导入桌面快捷方式", click: callbacks.onImportDesktop },
-      { label: "设置", click: callbacks.onOpenSettings },
+      { label: t(currentLocale, "tray.show", { hotkey: currentHotkey }), click: callbacks.onToggle },
+      { label: t(currentLocale, "tray.importDesktop"), click: callbacks.onImportDesktop },
+      { label: t(currentLocale, "tray.settings"), click: callbacks.onOpenSettings },
       { type: "separator" },
-      { label: "退出 Link", click: callbacks.onQuit },
+      { label: t(currentLocale, "tray.quit"), click: callbacks.onQuit },
     ]);
     tray.setContextMenu(menu);
   };
 
-  updateMenu(hotkey);
+  updateMenu(hotkey, locale);
   tray.on("click", callbacks.onToggle);
 
-  (tray as Tray & { updateHotkeyMenu?: (hk: string) => void }).updateHotkeyMenu = updateMenu;
+  tray.updateTrayMenu = updateMenu;
   return tray;
 }

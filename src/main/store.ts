@@ -2,7 +2,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { app } from "electron";
-import type { Category, DeckItem, DeckSettings, DeckState } from "../shared/types";
+import type { Category, DeckItem, DeckSettings, DeckState, LanguageMode } from "../shared/types";
+import { getDefaultCategoryName, resolveLocale } from "../shared/i18n";
 
 export const DEFAULT_CATEGORIES: Category[] = [
   { id: "dev", name: "开发", mode: "group" },
@@ -12,6 +13,7 @@ export const DEFAULT_CATEGORIES: Category[] = [
 
 export const DEFAULT_SETTINGS: DeckSettings = {
   hotkey: "Alt+Q",
+  language: "system",
   autoStart: false,
   hideOnBlur: true,
   hideOnLaunch: true,
@@ -74,8 +76,12 @@ function findLegacyStorePath(): string | null {
 }
 
 export function createDefaultState(): DeckState {
+  const locale = resolveLocale("system", app.getLocale());
   return {
-    categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
+    categories: DEFAULT_CATEGORIES.map((c) => ({
+      ...c,
+      name: getDefaultCategoryName(c.id, locale) ?? c.name,
+    })),
     items: [],
     settings: { ...DEFAULT_SETTINGS },
   };
@@ -122,9 +128,13 @@ export function loadState(): DeckState {
       rawDisplayMode === "primary" || rawDisplayMode === "fixed" ? rawDisplayMode : "cursor";
     const displayId =
       typeof parsed.settings?.displayId === "number" ? parsed.settings.displayId : undefined;
+    const rawLang = parsed.settings?.language;
+    const language: LanguageMode =
+      rawLang === "zh-CN" || rawLang === "en" ? rawLang : "system";
     const settings: DeckSettings = {
       ...DEFAULT_SETTINGS,
       ...(parsed.settings ?? {}),
+      language,
       displayMode,
       displayId,
       opacity,

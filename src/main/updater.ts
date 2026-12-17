@@ -1,7 +1,8 @@
 import { app, shell } from "electron";
 import updaterPkg from "electron-updater";
 import type { UpdateInfo } from "electron-updater";
-import type { UpdateState } from "../shared/types";
+import { t } from "../shared/i18n";
+import type { Locale, UpdateState } from "../shared/types";
 
 const { autoUpdater } = updaterPkg;
 
@@ -23,6 +24,7 @@ let updateState: UpdateState = {
 
 let onStateChange: ((next: UpdateState) => void) | null = null;
 let onBeforeQuitForInstall: (() => void) | null = null;
+let getLocaleFn: () => Locale = () => "zh-CN";
 let silentCheckInProgress = false;
 let initialized = false;
 
@@ -64,13 +66,16 @@ function formatReleaseNotes(notes: UpdateInfo["releaseNotes"]): string | undefin
   return undefined;
 }
 
+function isNoPublishedReleaseError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /404|No published versions|Cannot find latest\.yml/i.test(msg);
+}
+
 function friendlyErrorMessage(err: unknown): string {
+  const locale = getLocaleFn();
   const msg = err instanceof Error ? err.message : String(err);
   if (/ERR_INTERNET_DISCONNECTED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|fetch failed|timeout/i.test(msg)) {
-    return "无法连接更新服务器，请检查网络连接";
-  }
-  if (/404|No published versions|Cannot find latest\.yml/i.test(msg)) {
-    return "当前已是最新版本";
+    return t(locale, "error.updateNetwork");
   }
   return msg.length > 120 ? `${msg.slice(0, 120)}...` : msg;
 }
@@ -78,9 +83,11 @@ function friendlyErrorMessage(err: unknown): string {
 export function initUpdater(callbacks: {
   onStateChanged: (next: UpdateState) => void;
   onBeforeQuitInstall: () => void;
+  getLocale: () => Locale;
 }): void {
   onStateChange = callbacks.onStateChanged;
   onBeforeQuitForInstall = callbacks.onBeforeQuitInstall;
+  getLocaleFn = callbacks.getLocale;
 
   if (initialized) return;
   initialized = true;
@@ -141,11 +148,10 @@ export function initUpdater(callbacks: {
       setUpdateState({ phase: "idle", error: undefined });
       return;
     }
-    const friendly = friendlyErrorMessage(err);
-    if (friendly === "当前已是最新版本") {
+    if (isNoPublishedReleaseError(err)) {
       setUpdateState({ phase: "not-available", error: undefined });
     } else {
-      setUpdateState({ phase: "error", error: friendly, progress: undefined });
+      setUpdateState({ phase: "error", error: friendlyErrorMessage(err), progress: undefined });
     }
   });
 }
@@ -227,11 +233,10 @@ export async function checkForUpdates(silent = false): Promise<UpdateState> {
     if (silent) {
       return setUpdateState({ phase: "idle", error: undefined });
     }
-    const friendly = friendlyErrorMessage(err);
-    if (friendly === "当前已是最新版本") {
+    if (isNoPublishedReleaseError(err)) {
       return setUpdateState({ phase: "not-available", error: undefined });
     }
-    return setUpdateState({ phase: "error", error: friendly });
+    return setUpdateState({ phase: "error", error: friendlyErrorMessage(err) });
   }
 }
 

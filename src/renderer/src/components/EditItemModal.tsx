@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { X } from "lucide-react";
-import type { Category, DeckItem } from "../../../shared/types";
+import { localizeCategoryName, t } from "../../../shared/i18n";
+import type { Category, DeckItem, Locale } from "../../../shared/types";
 import { CustomSelect } from "./CustomSelect";
 import { ToggleSwitch } from "./ToggleSwitch";
 
 interface EditItemModalProps {
   item: DeckItem;
   categories: Category[];
+  locale: Locale;
   showPinned: boolean;
   onClose: () => void;
   onSave: (patch: {
@@ -21,6 +23,7 @@ interface EditItemModalProps {
 export function EditItemModal({
   item,
   categories,
+  locale,
   showPinned,
   onClose,
   onSave,
@@ -54,15 +57,20 @@ export function EditItemModal({
     <div className="modal-backdrop" onMouseDown={onClose}>
       <div className="modal-card" onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <span>编辑快捷方式</span>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭">
+          <span>{t(locale, "edit.title")}</span>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onClose}
+            aria-label={t(locale, "edit.close")}
+          >
             <X size={14} />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="modal-body">
           <label className="field">
-            <span>显示名称</span>
+            <span>{t(locale, "edit.displayName")}</span>
             <input
               type="text"
               value={name}
@@ -72,17 +80,20 @@ export function EditItemModal({
           </label>
 
           <div className="field">
-            <span>所属分类</span>
+            <span>{t(locale, "edit.category")}</span>
             <CustomSelect
               value={categoryId}
-              options={groupCategories.map((cat) => ({ value: cat.id, label: cat.name }))}
+              options={groupCategories.map((cat) => ({
+                value: cat.id,
+                label: localizeCategoryName(cat, locale),
+              }))}
               onChange={setCategoryId}
             />
           </div>
 
           {tagCategories.length > 0 && (
             <div className="field">
-              <span>多归属标签（可多选）</span>
+              <span>{t(locale, "edit.tags")}</span>
               <div className="tag-pick-list">
                 {tagCategories.map((tag) => {
                   const active = tagIds.includes(tag.id);
@@ -93,7 +104,7 @@ export function EditItemModal({
                       className={`tag-pick-chip ${active ? "active" : ""}`}
                       onClick={() => toggleTag(tag.id)}
                     >
-                      {tag.name}
+                      {localizeCategoryName(tag, locale)}
                     </button>
                   );
                 })}
@@ -102,7 +113,7 @@ export function EditItemModal({
           )}
 
           <label className="field">
-            <span>目标路径 / 链接</span>
+            <span>{t(locale, "edit.target")}</span>
             <input
               type="text"
               value={target}
@@ -112,7 +123,7 @@ export function EditItemModal({
 
           {showPinned && (
             <ToggleSwitch
-              label="同时显示在「常用」分组"
+              label={t(locale, "edit.showInPinned")}
               checked={pinned}
               onChange={setPinned}
             />
@@ -120,10 +131,10 @@ export function EditItemModal({
 
           <div className="modal-actions">
             <button type="button" className="btn-ghost" onClick={onClose}>
-              取消
+              {t(locale, "edit.cancel")}
             </button>
             <button type="submit" className="btn-primary">
-              保存
+              {t(locale, "edit.save")}
             </button>
           </div>
         </form>

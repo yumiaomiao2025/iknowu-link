@@ -3,7 +3,6 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   BrowserWindow,
-  Tray,
   app,
   dialog,
   globalShortcut,
@@ -12,7 +11,15 @@ import {
   screen,
   shell,
 } from "electron";
-import type { Category, DeckItem, DeckSettings, DeckState, DisplayInfo } from "../shared/types";
+import { resolveLocale, t } from "../shared/i18n";
+import type {
+  Category,
+  DeckItem,
+  DeckSettings,
+  DeckState,
+  DisplayInfo,
+  Locale,
+} from "../shared/types";
 import {
   createItemsFromPaths,
   launchDeckItem,
@@ -21,7 +28,7 @@ import {
   scanDesktopItems,
 } from "./shortcuts";
 import { externalizeItemIcons, getIconsDir, loadState, saveState } from "./store";
-import { createAppTray } from "./tray";
+import { createAppTray, type AppTray } from "./tray";
 import {
   checkForUpdates,
   downloadUpdate,
@@ -51,7 +58,7 @@ const WINDOW_HEIGHT = 508;
 const IDLE_COLD_SLEEP_MS = 3 * 60 * 1000;
 
 let mainWindow: BrowserWindow | null = null;
-let tray: (Tray & { updateHotkeyMenu?: (hk: string) => void }) | null = null;
+let tray: AppTray | null = null;
 let state: DeckState;
 let isQuitting = false;
 let suppressBlurHide = false;
@@ -59,11 +66,16 @@ let isWindowShown = false;
 let idleSleepTimer: ReturnType<typeof setTimeout> | null = null;
 let startupUpdateTimer: ReturnType<typeof setTimeout> | null = null;
 
+function currentLocale(): Locale {
+  return resolveLocale(state?.settings.language, app.getLocale());
+}
+
 function broadcastState(): void {
   mainWindow?.webContents.send("deck:state-changed", state);
 }
 
 function getDisplayList(): DisplayInfo[] {
+  const locale = currentLocale();
   const primaryId = screen.getPrimaryDisplay().id;
   const sorted = [...screen.getAllDisplays()].sort((a, b) => {
     if (a.id === primaryId) return -1;
@@ -72,7 +84,7 @@ function getDisplayList(): DisplayInfo[] {
   });
   return sorted.map((d, idx) => ({
     id: d.id,
-    label: d.label?.trim() || `显示器 ${idx + 1}`,
+    label: d.label?.trim() || t(locale, "display.fallbackName", { index: idx + 1 }),
     width: Math.round(d.bounds.width * d.scaleFactor),
     height: Math.round(d.bounds.height * d.scaleFactor),
     isPrimary: d.id === primaryId,
@@ -190,19 +202,20 @@ function toggleWindow(): void {
 }
 
 function registerHotkey(hotkey: string): { ok: boolean; error?: string } {
+  const locale = currentLocale();
   globalShortcut.unregisterAll();
   const trimmed = hotkey.trim();
   if (!trimmed) {
-    return { ok: false, error: "快捷键不能为空" };
+    return { ok: false, error: t(locale, "error.hotkeyEmpty") };
   }
   try {
     const ok = globalShortcut.register(trimmed, () => {
       toggleWindow();
     });
     if (!ok) {
-      return { ok: false, error: `快捷键 "${trimmed}" 注册失败（可能已被其他程序占用）` };
+      return { ok: false, error: t(locale, "error.hotkeyRegisterFailed", { hotkey: trimmed }) };
     }
-    tray?.updateHotkeyMenu?.(trimmed);
+    tray?.updateTrayMenu(trimmed, locale);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -351,7 +364,7 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle("deck:launch", async (_e, id: string) => {
     const item = state.items.find((i) => i.id === id);
-    if (!item) return { ok: false, error: "项目不存在" };
+    if (!item) return { ok: false, error: t(currentLocale(), "error.itemNotFound") };
     const result = await launchDeckItem(item);
     if (result.ok) {
       state = {
@@ -414,7 +427,7 @@ function registerIpcHandlers(): void {
     suppressBlurHide = true;
     try {
       const res = await dialog.showOpenDialog(mainWindow!, {
-        title: "选择要添加的软件或快捷方式",
+        title: t(currentLocale(), "dialog.pickFiles"),
         properties: ["openFile", "multiSelections"],
       });
       if (res.canceled || res.filePaths.length === 0) {
@@ -431,7 +444,7 @@ function registerIpcHandlers(): void {
     suppressBlurHide = true;
     try {
       const res = await dialog.showOpenDialog(mainWindow!, {
-        title: "选择要添加的文件夹",
+        title: t(currentLocale(), "dialog.pickFolder"),
         properties: ["openDirectory", "multiSelections"],
       });
       if (res.canceled || res.filePaths.length === 0) {
@@ -531,6 +544,10 @@ function registerIpcHandlers(): void {
     state = { ...state, settings: nextSettings };
     saveState(state);
     broadcastState();
+    if (patch.language !== undefined) {
+      tray?.updateTrayMenu(state.settings.hotkey, currentLocale());
+      broadcastDisplays();
+    }
     if (
       (patch.displayMode !== undefined || patch.displayId !== undefined) &&
       isWindowShown &&
@@ -605,6 +622,7 @@ if (!gotLock) {
       onBeforeQuitInstall: () => {
         isQuitting = true;
       },
+      getLocale: currentLocale,
     });
     if (app.isPackaged) {
       startupUpdateTimer = setTimeout(() => {
@@ -613,7 +631,7 @@ if (!gotLock) {
       }, 6000);
     }
 
-    tray = createAppTray(state.settings.hotkey, {
+    tray = createAppTray(state.settings.hotkey, currentLocale(), {
       onToggle: toggleWindow,
       onImportDesktop: () => {
         showWindow();

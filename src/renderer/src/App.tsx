@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpCircle, Download, Globe, Plus, Search, Settings, SlidersHorizontal } from "lucide-react";
+import { localizeCategoryName, resolveLocale, t } from "../../shared/i18n";
 import type {
   Category,
   DeckItem,
   DeckSettings,
   DeckState,
   DisplayInfo,
+  Locale,
   UpdateState,
 } from "../../shared/types";
 import { ContextMenu } from "./components/ContextMenu";
@@ -66,6 +68,11 @@ export function App() {
 
   const columns: 5 | 6 = state?.settings.columns === 6 ? 6 : 5;
   const opacity = state?.settings.opacity ?? 0.96;
+  const locale: Locale = resolveLocale(state?.settings.language, navigator.language);
+
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -128,16 +135,24 @@ export function App() {
     const visibleCats = (state?.categories ?? []).filter((c) => !c.hidden);
     const visibleTags = visibleCats.filter((c) => c.mode === "tag");
     const visibleGroups = visibleCats.filter((c) => c.mode !== "tag");
-    const base = [{ id: "all", name: "全部", mode: "group" as const }];
+    const base = [{ id: "all", name: t(locale, "tab.all"), mode: "group" as const }];
     if (showPinned) {
-      base.push({ id: "pinned", name: "常用", mode: "group" as const });
+      base.push({ id: "pinned", name: t(locale, "tab.pinned"), mode: "group" as const });
     }
     return [
       ...base,
-      ...visibleTags.map((c) => ({ id: c.id, name: c.name, mode: "tag" as const })),
-      ...visibleGroups.map((c) => ({ id: c.id, name: c.name, mode: "group" as const })),
+      ...visibleTags.map((c) => ({
+        id: c.id,
+        name: localizeCategoryName(c, locale),
+        mode: "tag" as const,
+      })),
+      ...visibleGroups.map((c) => ({
+        id: c.id,
+        name: localizeCategoryName(c, locale),
+        mode: "group" as const,
+      })),
     ];
-  }, [state?.categories, showPinned]);
+  }, [state?.categories, showPinned, locale]);
 
   useEffect(() => {
     if (!tabs.some((t) => t.id === activeTab)) {
@@ -202,10 +217,14 @@ export function App() {
     async (item: DeckItem) => {
       const res = await window.deck.launch(item.id);
       if (!res.ok) {
-        showToast(res.error ? `启动失败：${res.error}` : "启动失败");
+        showToast(
+          res.error
+            ? t(locale, "toast.launchFailedReason", { error: res.error })
+            : t(locale, "toast.launchFailed")
+        );
       }
     },
-    [showToast]
+    [locale, showToast]
   );
 
   const handleImportDesktop = useCallback(async () => {
@@ -214,53 +233,53 @@ export function App() {
       const res = await window.deck.importDesktop();
       setState(res.state);
       if (res.added > 0) {
-        showToast(`已导入 ${res.added} 个桌面快捷方式`);
+        showToast(t(locale, "toast.importedDesktop", { count: res.added }));
       } else {
-        showToast("桌面快捷方式已全部在工作台中");
+        showToast(t(locale, "toast.allDesktopImported"));
       }
     } finally {
       setImporting(false);
     }
-  }, [showToast]);
+  }, [locale, showToast]);
 
   const handlePickFiles = useCallback(async () => {
     const res = await window.deck.pickFiles(activeTab);
     setState(res.state);
-    if (res.added > 0) showToast(`已添加 ${res.added} 个项目`);
-  }, [activeTab, showToast]);
+    if (res.added > 0) showToast(t(locale, "toast.addedItems", { count: res.added }));
+  }, [activeTab, locale, showToast]);
 
   const handlePickFolder = useCallback(async () => {
     const res = await window.deck.pickFolder(activeTab);
     setState(res.state);
-    if (res.added > 0) showToast(`已添加 ${res.added} 个文件夹`);
-  }, [activeTab, showToast]);
+    if (res.added > 0) showToast(t(locale, "toast.addedFolders", { count: res.added }));
+  }, [activeTab, locale, showToast]);
 
   const handleRefreshIcons = useCallback(async () => {
-    showToast("正在刷新高清图标...");
+    showToast(t(locale, "toast.refreshingIcons"));
     const next = await window.deck.refreshIcons();
     setState(next);
-    showToast("所有图标已刷新为高清版本");
-  }, [showToast]);
+    showToast(t(locale, "toast.refreshedIcons"));
+  }, [locale, showToast]);
 
   const handleAddUrl = useCallback(
     async (payload: { name: string; url: string; categoryId: string }) => {
       const res = await window.deck.addUrl(payload);
       setState(res.state);
       if (res.added > 0) {
-        showToast("已添加网址链接");
+        showToast(t(locale, "toast.addedUrl"));
         return true;
       }
-      showToast("该网址已存在于工作台中");
+      showToast(t(locale, "toast.urlExists"));
       return false;
     },
-    [showToast]
+    [locale, showToast]
   );
 
   const handleClearAll = useCallback(async () => {
     const next = await window.deck.clearAllItems();
     setState(next);
-    showToast("已清空全部快捷方式");
-  }, [showToast]);
+    showToast(t(locale, "toast.clearedAll"));
+  }, [locale, showToast]);
 
   // Global keyboard handler
   useEffect(() => {
@@ -383,9 +402,9 @@ export function App() {
     const res = await window.deck.addPaths(paths, activeTab);
     setState(res.state);
     if (res.added > 0) {
-      showToast(`已添加 ${res.added} 个快捷方式`);
+      showToast(t(locale, "toast.addedShortcuts", { count: res.added }));
     } else if (res.skipped > 0) {
-      showToast("该项目已存在于工作台中");
+      showToast(t(locale, "toast.itemExists"));
     }
   };
 
@@ -439,25 +458,25 @@ export function App() {
     if (tabId === "pinned") {
       const next = await window.deck.updateItem(movingId, { pinned: true });
       setState(next);
-      showToast("已加入「常用」");
+      showToast(t(locale, "toast.pinned"));
     } else {
-      const targetTab = tabs.find((t) => t.id === tabId);
+      const targetTab = tabs.find((tItem) => tItem.id === tabId);
       if (targetTab?.mode === "tag") {
         const curItem = state?.items.find((i) => i.id === movingId);
         const curTags = curItem?.tagIds ?? [];
         const nextTags = curTags.includes(tabId) ? curTags : [...curTags, tabId];
         const next = await window.deck.updateItem(movingId, { tagIds: nextTags });
         setState(next);
-        showToast(`已加入「${targetTab.name}」标签`);
+        showToast(t(locale, "toast.addedToTag", { name: targetTab.name }));
       } else {
         const next = await window.deck.updateItem(movingId, { categoryId: tabId });
         setState(next);
-        if (targetTab) showToast(`已移入「${targetTab.name}」`);
+        if (targetTab) showToast(t(locale, "toast.movedToCat", { name: targetTab.name }));
       }
     }
   };
 
-  const activeTabLabel = tabs.find((t) => t.id === activeTab)?.name ?? "全部";
+  const activeTabLabel = tabs.find((tItem) => tItem.id === activeTab)?.name ?? t(locale, "tab.all");
   const hotkeyLabel = formatHotkeyLabel(state?.settings.hotkey ?? "Alt+Q");
   const totalItems = state?.items.length ?? 0;
 
@@ -482,7 +501,7 @@ export function App() {
               ref={searchInputRef}
               type="text"
               className="search-input"
-              placeholder={`输入搜索... [${hotkeyLabel}]`}
+              placeholder={t(locale, "search.placeholder", { hotkey: hotkeyLabel })}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               autoFocus
@@ -491,7 +510,7 @@ export function App() {
 
           <nav
             className="tab-strip"
-            aria-label="分组切换"
+            aria-label={t(locale, "tab.ariaLabel")}
             onWheel={(e) => {
               if (e.deltaY !== 0) {
                 e.currentTarget.scrollLeft += e.deltaY;
@@ -540,10 +559,8 @@ export function App() {
         <main ref={gridWrapRef} className="deck-grid-wrap">
           {totalItems === 0 ? (
             <div className="empty-state">
-              <div className="empty-title">Link 工作台还是空的</div>
-              <div className="empty-desc">
-                一键导入当前桌面与公共桌面的软件、游戏和目录快捷方式，或直接将任意文件/文件夹拖入此处
-              </div>
+              <div className="empty-title">{t(locale, "empty.title")}</div>
+              <div className="empty-desc">{t(locale, "empty.desc")}</div>
               <div className="empty-actions">
                 <button
                   type="button"
@@ -552,7 +569,7 @@ export function App() {
                   onClick={() => void handleImportDesktop()}
                 >
                   <Download size={14} />
-                  <span>{importing ? "正在扫描导入..." : "一键导入桌面快捷方式"}</span>
+                  <span>{t(locale, importing ? "empty.importing" : "empty.importDesktop")}</span>
                 </button>
                 <button
                   type="button"
@@ -560,14 +577,16 @@ export function App() {
                   onClick={() => void handlePickFiles()}
                 >
                   <Plus size={14} />
-                  <span>手动添加</span>
+                  <span>{t(locale, "empty.manualAdd")}</span>
                 </button>
               </div>
             </div>
           ) : filteredItems.length === 0 ? (
             <div className="empty-state subtle">
               <div className="empty-desc">
-                {query ? `未找到匹配 “${query}” 的快捷方式` : `「${activeTabLabel}」中还没有项目，可直接拖入添加`}
+                {query
+                  ? t(locale, "empty.noMatch", { query })
+                  : t(locale, "empty.emptyGroup", { tab: activeTabLabel })}
               </div>
             </div>
           ) : (
@@ -644,7 +663,9 @@ export function App() {
           {isFileDragging && (
             <div className="drop-overlay">
               <div className="drop-card">
-                松手添加到「{activeTab === "all" ? "自动分组" : activeTabLabel}」
+                {t(locale, "drop.hint", {
+                  target: activeTab === "all" ? t(locale, "tab.autoGroup") : activeTabLabel,
+                })}
               </div>
             </div>
           )}
@@ -662,10 +683,12 @@ export function App() {
                   className={`footer-update-btn ${updateState.phase === "downloaded" ? "ready" : ""}`}
                   title={
                     updateState.phase === "downloaded"
-                      ? "点击重启并安装新版本"
+                      ? t(locale, "footer.updateReadyTitle")
                       : updateState.phase === "downloading"
-                        ? "正在后台下载新版本..."
-                        : `发现新版本 v${updateState.latestVersion ?? ""}`
+                        ? t(locale, "footer.updateDownloadingTitle")
+                        : t(locale, "footer.updateAvailableTitle", {
+                            version: updateState.latestVersion ?? "",
+                          })
                   }
                   onClick={() => {
                     if (updateState.phase === "downloaded") {
@@ -678,20 +701,26 @@ export function App() {
                   <ArrowUpCircle size={12} />
                   <span>
                     {updateState.phase === "downloaded"
-                      ? `重启更新 v${updateState.latestVersion ?? ""}`
+                      ? t(locale, "footer.updateReady", {
+                          version: updateState.latestVersion ?? "",
+                        })
                       : updateState.phase === "downloading"
-                        ? `更新中 ${updateState.progress ?? 0}%`
-                        : `发现新版本 v${updateState.latestVersion ?? ""}`}
+                        ? t(locale, "footer.updateDownloading", {
+                            progress: updateState.progress ?? 0,
+                          })
+                        : t(locale, "footer.updateAvailable", {
+                            version: updateState.latestVersion ?? "",
+                          })}
                   </span>
                 </button>
               )}
           </div>
-          <div className="footer-hint">↵ 启动 · Tab 切分组 · Esc 隐藏</div>
+          <div className="footer-hint">{t(locale, "footer.hint")}</div>
           <div className="footer-tools">
             <button
               type="button"
               className="footer-icon-btn"
-              title="一键扫描导入桌面快捷方式"
+              title={t(locale, "footer.importTitle")}
               onClick={() => void handleImportDesktop()}
             >
               <Download size={13} />
@@ -699,7 +728,7 @@ export function App() {
             <button
               type="button"
               className="footer-icon-btn"
-              title="添加文件 / 快捷方式"
+              title={t(locale, "footer.addTitle")}
               onClick={() => void handlePickFiles()}
             >
               <Plus size={14} />
@@ -707,7 +736,7 @@ export function App() {
             <button
               type="button"
               className="footer-icon-btn"
-              title="Link 设置"
+              title={t(locale, "footer.settingsTitle")}
               onClick={() => setShowSettings(true)}
             >
               {totalItems > 0 ? <SlidersHorizontal size={13} /> : <Settings size={13} />}
@@ -722,6 +751,7 @@ export function App() {
             x={contextMenu.x}
             y={contextMenu.y}
             item={contextMenu.item}
+            locale={locale}
             showPinned={showPinned}
             activeTagCategory={activeCategoryObj?.mode === "tag" ? activeCategoryObj : undefined}
             onClose={() => setContextMenu(null)}
@@ -733,7 +763,7 @@ export function App() {
               const nextTags = (item.tagIds ?? []).filter((tid) => tid !== tagId);
               void window.deck.updateItem(item.id, { tagIds: nextTags }).then((next) => {
                 setState(next);
-                showToast("已移出该标签");
+                showToast(t(locale, "toast.removedFromTag"));
               });
             }}
             onEdit={(item) => setEditingItem(item)}
@@ -741,7 +771,7 @@ export function App() {
             onDelete={(item) => {
               void window.deck.deleteItem(item.id).then((next) => {
                 setState(next);
-                showToast(`已移除「${item.name}」`);
+                showToast(t(locale, "toast.removedItem", { name: item.name }));
               });
             }}
           />
@@ -751,13 +781,14 @@ export function App() {
           <EditItemModal
             item={editingItem}
             categories={state.categories}
+            locale={locale}
             showPinned={showPinned}
             onClose={() => setEditingItem(null)}
             onSave={(patch) => {
               void window.deck.updateItem(editingItem.id, patch).then((next) => {
                 setState(next);
                 setEditingItem(null);
-                showToast("已保存修改");
+                showToast(t(locale, "toast.savedEdit"));
               });
             }}
           />
@@ -770,6 +801,7 @@ export function App() {
             items={state.items}
             displays={displays}
             updateState={updateState}
+            locale={locale}
             onClose={() => setShowSettings(false)}
             onUpdateSettings={async (patch: Partial<DeckSettings>) => {
               const res = await window.deck.updateSettings(patch);

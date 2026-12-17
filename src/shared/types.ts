@@ -1,6 +1,8 @@
 export type ItemKind = "app" | "folder" | "url" | "file";
 export type CategoryMode = "group" | "tag";
 export type DisplayMode = "cursor" | "primary" | "fixed";
+export type LanguageMode = "system" | "zh-CN" | "en";
+export type Locale = "zh-CN" | "en";
 
 export interface DisplayInfo {
   id: number;
@@ -55,6 +57,7 @@ export interface DeckItem {
 
 export interface DeckSettings {
   hotkey: string;
+  language: LanguageMode;
   autoStart: boolean;
   hideOnBlur: boolean;
   hideOnLaunch: boolean;
