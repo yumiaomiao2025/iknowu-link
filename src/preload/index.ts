@@ -55,8 +55,8 @@ const api: DeckBridge = {
     ipcRenderer.on("deck:state-changed", handler);
     return () => ipcRenderer.removeListener("deck:state-changed", handler);
   },
-  onOpenSettings: (cb: () => void) => {
-    const handler = () => cb();
+  onOpenSettings: (cb: (section?: "update") => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, section?: "update") => cb(section);
     ipcRenderer.on("deck:open-settings", handler);
     return () => ipcRenderer.removeListener("deck:open-settings", handler);
   },

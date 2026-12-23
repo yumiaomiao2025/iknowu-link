@@ -1,15 +1,17 @@
 import { Menu, Tray, nativeImage } from "electron";
 import { t } from "../shared/i18n";
-import type { Locale } from "../shared/types";
+import type { Locale, UpdateState } from "../shared/types";
 
 export type AppTray = Tray & {
-  updateTrayMenu: (hotkey: string, locale: Locale) => void;
+  updateTrayMenu: (hotkey: string, locale: Locale, update?: UpdateState) => void;
 };
 
 interface TrayCallbacks {
   onToggle: () => void;
   onImportDesktop: () => void;
   onOpenSettings: () => void;
+  onOpenUpdate: () => void;
+  onInstallUpdate: () => void;
   onQuit: () => void;
 }
 
@@ -68,15 +70,32 @@ export function createAppTray(
 ): AppTray {
   const tray = new Tray(buildTrayIcon()) as AppTray;
 
-  const updateMenu = (currentHotkey: string, currentLocale: Locale) => {
-    tray.setToolTip(`Link (${currentHotkey})`);
-    const menu = Menu.buildFromTemplate([
+  const updateMenu = (currentHotkey: string, currentLocale: Locale, update?: UpdateState) => {
+    let tooltip = `Link (${currentHotkey})`;
+    const template: Electron.MenuItemConstructorOptions[] = [
       { label: t(currentLocale, "tray.show", { hotkey: currentHotkey }), click: callbacks.onToggle },
       { label: t(currentLocale, "tray.importDesktop"), click: callbacks.onImportDesktop },
       { label: t(currentLocale, "tray.settings"), click: callbacks.onOpenSettings },
-      { type: "separator" },
-      { label: t(currentLocale, "tray.quit"), click: callbacks.onQuit },
-    ]);
+    ];
+
+    if (update?.phase === "downloaded" && update.latestVersion) {
+      const label = t(currentLocale, "tray.updateReady", { version: update.latestVersion });
+      tooltip = `Link (${currentHotkey}) · ${label}`;
+      template.push({ type: "separator" }, { label, click: callbacks.onInstallUpdate });
+    } else if (update?.phase === "downloading") {
+      const label = t(currentLocale, "tray.updateDownloading", { progress: update.progress ?? 0 });
+      tooltip = `Link (${currentHotkey}) · ${label}`;
+      template.push({ type: "separator" }, { label, enabled: false });
+    } else if (update?.phase === "available" && update.latestVersion) {
+      const label = t(currentLocale, "tray.updateAvailable", { version: update.latestVersion });
+      tooltip = `Link (${currentHotkey}) · ${label}`;
+      template.push({ type: "separator" }, { label, click: callbacks.onOpenUpdate });
+    }
+
+    template.push({ type: "separator" }, { label: t(currentLocale, "tray.quit"), click: callbacks.onQuit });
+
+    tray.setToolTip(tooltip);
+    const menu = Menu.buildFromTemplate(template);
     tray.setContextMenu(menu);
   };
 

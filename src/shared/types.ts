@@ -65,6 +65,7 @@ export interface DeckSettings {
   lowMemoryMode: boolean;
   displayMode: DisplayMode;
   displayId?: number;
+  dismissedUpdateVersion?: string;
   opacity: number; // 0.78 ~ 1.0
   columns: 5 | 6;
 }
@@ -115,7 +116,7 @@ export interface DeckBridge {
   onShown: (cb: () => void) => () => void;
   onHotHide: (cb: () => void) => () => void;
   onStateChanged: (cb: (state: DeckState) => void) => () => void;
-  onOpenSettings: (cb: () => void) => () => void;
+  onOpenSettings: (cb: (section?: "update") => void) => () => void;
   getUpdateState: () => Promise<UpdateState>;
   checkForUpdates: () => Promise<UpdateState>;
   downloadUpdate: () => Promise<void>;

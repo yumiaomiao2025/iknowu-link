@@ -31,6 +31,7 @@ import { externalizeItemIcons, getIconsDir, loadState, saveState } from "./store
 import { createAppTray, type AppTray } from "./tray";
 import {
   checkForUpdates,
+  didLastSilentCheckFail,
   downloadUpdate,
   getUpdateState,
   initUpdater,
@@ -56,6 +57,9 @@ protocol.registerSchemesAsPrivileged([
 const WINDOW_WIDTH = 824;
 const WINDOW_HEIGHT = 508;
 const IDLE_COLD_SLEEP_MS = 3 * 60 * 1000;
+const STARTUP_UPDATE_DELAY_MS = 15 * 1000;
+const STARTUP_UPDATE_RETRY_MS = 2 * 60 * 1000;
+const PERIODIC_UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const AUTO_START_ARG = "--hidden";
 const launchedHidden = process.argv.includes(AUTO_START_ARG);
 
@@ -67,6 +71,8 @@ let suppressBlurHide = false;
 let isWindowShown = false;
 let idleSleepTimer: ReturnType<typeof setTimeout> | null = null;
 let startupUpdateTimer: ReturnType<typeof setTimeout> | null = null;
+let startupRetryTimer: ReturnType<typeof setTimeout> | null = null;
+let periodicUpdateTimer: ReturnType<typeof setInterval> | null = null;
 
 function currentLocale(): Locale {
   return resolveLocale(state?.settings.language, app.getLocale());
@@ -217,7 +223,7 @@ function registerHotkey(hotkey: string): { ok: boolean; error?: string } {
     if (!ok) {
       return { ok: false, error: t(locale, "error.hotkeyRegisterFailed", { hotkey: trimmed }) };
     }
-    tray?.updateTrayMenu(trimmed, locale);
+    tray?.updateTrayMenu(trimmed, locale, getUpdateState());
     return { ok: true };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -557,7 +563,7 @@ function registerIpcHandlers(): void {
     saveState(state);
     broadcastState();
     if (patch.language !== undefined) {
-      tray?.updateTrayMenu(state.settings.hotkey, currentLocale());
+      tray?.updateTrayMenu(state.settings.hotkey, currentLocale(), getUpdateState());
       broadcastDisplays();
     }
     if (
@@ -635,6 +641,7 @@ if (!gotLock) {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send("deck:update-state", next);
         }
+        tray?.updateTrayMenu(state.settings.hotkey, currentLocale(), next);
       },
       onBeforeQuitInstall: () => {
         isQuitting = true;
@@ -644,8 +651,19 @@ if (!gotLock) {
     if (app.isPackaged) {
       startupUpdateTimer = setTimeout(() => {
         startupUpdateTimer = null;
+        void checkForUpdates(true).then(() => {
+          if (didLastSilentCheckFail()) {
+            startupRetryTimer = setTimeout(() => {
+              startupRetryTimer = null;
+              void checkForUpdates(true);
+            }, STARTUP_UPDATE_RETRY_MS);
+          }
+        });
+      }, STARTUP_UPDATE_DELAY_MS);
+
+      periodicUpdateTimer = setInterval(() => {
         void checkForUpdates(true);
-      }, 6000);
+      }, PERIODIC_UPDATE_INTERVAL_MS);
     }
 
     tray = createAppTray(state.settings.hotkey, currentLocale(), {
@@ -657,6 +675,13 @@ if (!gotLock) {
       onOpenSettings: () => {
         showWindow();
         mainWindow?.webContents.send("deck:open-settings");
+      },
+      onOpenUpdate: () => {
+        showWindow();
+        mainWindow?.webContents.send("deck:open-settings", "update");
+      },
+      onInstallUpdate: () => {
+        installUpdate();
       },
       onQuit: () => {
         isQuitting = true;
@@ -671,6 +696,14 @@ if (!gotLock) {
     if (startupUpdateTimer) {
       clearTimeout(startupUpdateTimer);
       startupUpdateTimer = null;
+    }
+    if (startupRetryTimer) {
+      clearTimeout(startupRetryTimer);
+      startupRetryTimer = null;
+    }
+    if (periodicUpdateTimer) {
+      clearInterval(periodicUpdateTimer);
+      periodicUpdateTimer = null;
     }
     globalShortcut.unregisterAll();
   });

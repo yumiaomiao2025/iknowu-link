@@ -26,6 +26,7 @@ let onStateChange: ((next: UpdateState) => void) | null = null;
 let onBeforeQuitForInstall: (() => void) | null = null;
 let getLocaleFn: () => Locale = () => "zh-CN";
 let silentCheckInProgress = false;
+let lastSilentCheckErrored = false;
 let initialized = false;
 
 function setUpdateState(patch: Partial<UpdateState>): UpdateState {
@@ -145,6 +146,7 @@ export function initUpdater(callbacks: {
     const wasSilent = silentCheckInProgress;
     silentCheckInProgress = false;
     if (wasSilent) {
+      lastSilentCheckErrored = !isNoPublishedReleaseError(err);
       setUpdateState({ phase: "idle", error: undefined });
       return;
     }
@@ -203,6 +205,7 @@ async function checkViaGitHubApi(silent: boolean): Promise<UpdateState> {
     });
   } catch (err) {
     if (silent) {
+      lastSilentCheckErrored = true;
       return setUpdateState({ phase: "idle", error: undefined });
     }
     return setUpdateState({
@@ -214,9 +217,20 @@ async function checkViaGitHubApi(silent: boolean): Promise<UpdateState> {
   }
 }
 
+export function didLastSilentCheckFail(): boolean {
+  return lastSilentCheckErrored;
+}
+
 export async function checkForUpdates(silent = false): Promise<UpdateState> {
   if (updateState.phase === "checking" || updateState.phase === "downloading") {
     return updateState;
+  }
+  if (silent && (updateState.phase === "available" || updateState.phase === "downloaded")) {
+    return updateState;
+  }
+
+  if (silent) {
+    lastSilentCheckErrored = false;
   }
 
   if (!canAutoUpdate) {
@@ -231,6 +245,7 @@ export async function checkForUpdates(silent = false): Promise<UpdateState> {
   } catch (err) {
     silentCheckInProgress = false;
     if (silent) {
+      lastSilentCheckErrored = !isNoPublishedReleaseError(err);
       return setUpdateState({ phase: "idle", error: undefined });
     }
     if (isNoPublishedReleaseError(err)) {

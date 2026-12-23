@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUpCircle,
   Check,
@@ -47,6 +47,7 @@ interface SettingsModalProps {
   displays: DisplayInfo[];
   updateState: UpdateState | null;
   locale: Locale;
+  focusSection?: "update" | null;
   onClose: () => void;
   onUpdateSettings: (patch: Partial<DeckSettings>) => Promise<{ ok: boolean; error?: string }>;
   onSaveCategories: (categories: Category[]) => Promise<void>;
@@ -92,6 +93,7 @@ export function SettingsModal({
   displays,
   updateState,
   locale,
+  focusSection,
   onClose,
   onUpdateSettings,
   onSaveCategories,
@@ -110,6 +112,16 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const [tab, setTab] = useState<SettingsTab>("general");
   const [initialLowMemory] = useState<boolean>(settings.lowMemoryMode);
+  const updateGroupRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (focusSection === "update") {
+      setTab("general");
+      window.requestAnimationFrame(() => {
+        updateGroupRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+      });
+    }
+  }, [focusSection]);
 
   // Hotkey
   const [hotkey, setHotkey] = useState(settings.hotkey);
@@ -553,12 +565,12 @@ export function SettingsModal({
                   )}
                 </div>
 
-                <div className="settings-group">
+                <div ref={updateGroupRef} className="settings-group">
                   <div className="group-title">{t(locale, "settings.updateGroup")}</div>
                   <div className="setting-row">
                     <span>
                       {t(locale, "settings.currentVersion", {
-                        version: updateState?.currentVersion ?? "0.2.2",
+                        version: updateState?.currentVersion ?? "0.2.3",
                       })}
                       {updateState?.isPortable ? t(locale, "settings.portableTag") : ""}
                     </span>

@@ -331,38 +331,69 @@ body,
   min-width: 0;
 }
 
-.footer-update-btn {
+.footer-update-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
   height: 22px;
-  padding: 0 9px;
   border-radius: 999px;
   border: 1px solid rgba(90, 178, 255, 0.34);
   background: rgba(79, 168, 255, 0.14);
   color: #b8deff;
-  font-size: 11px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition: background 120ms ease, border-color 120ms ease;
 }
 
-.footer-update-btn:hover {
-  background: rgba(79, 168, 255, 0.24);
-  border-color: rgba(110, 190, 255, 0.62);
-  color: #eef7ff;
+.footer-update-pill:hover {
+  background: rgba(79, 168, 255, 0.22);
+  border-color: rgba(110, 190, 255, 0.56);
 }
 
-.footer-update-btn.ready {
+.footer-update-pill.ready {
   background: rgba(66, 201, 132, 0.18);
   border-color: rgba(78, 214, 145, 0.45);
   color: #bdf7d6;
 }
 
-.footer-update-btn.ready:hover {
+.footer-update-pill.ready:hover {
   background: rgba(66, 201, 132, 0.28);
-  color: #e6fff0;
+}
+
+.footer-update-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 100%;
+  padding: 0 8px 0 9px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.footer-update-btn:hover {
+  color: #eef7ff;
+}
+
+.footer-update-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 2px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(184, 222, 255, 0.65);
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.footer-update-dismiss:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
 }
 
 .footer-hint {
@@ -379,6 +410,7 @@ body,
 }
 
 .footer-icon-btn {
+  position: relative;
   width: 24px;
   height: 24px;
   border: none;
@@ -390,6 +422,22 @@ body,
   justify-content: center;
   cursor: pointer;
   transition: color 120ms ease, background 120ms ease;
+}
+
+.footer-icon-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #ff5c5c;
+  box-shadow: 0 0 0 1.5px rgba(17, 23, 29, 0.95);
+  pointer-events: none;
+}
+
+.footer-icon-dot.ready {
+  background: #3ad184;
 }
 
 .footer-icon-btn:hover {

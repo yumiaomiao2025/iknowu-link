@@ -58,6 +58,7 @@ const zhCN = {
   "footer.updateReady": "重启更新 v{version}",
   "footer.updateDownloading": "更新中 {progress}%",
   "footer.updateAvailable": "发现新版本 v{version}",
+  "footer.dismissUpdateTitle": "暂时忽略此版本",
 
   // Toasts
   "toast.launchFailed": "启动失败",
@@ -200,6 +201,9 @@ const zhCN = {
   "tray.show": "显示 Link ({hotkey})",
   "tray.importDesktop": "导入桌面快捷方式",
   "tray.settings": "设置",
+  "tray.updateAvailable": "发现新版本 v{version}",
+  "tray.updateDownloading": "正在下载更新 ({progress}%)",
+  "tray.updateReady": "重启并安装 v{version}",
   "tray.quit": "退出 Link",
   "dialog.pickFiles": "选择要添加的软件或快捷方式",
   "dialog.pickFolder": "选择要添加的文件夹",
@@ -241,6 +245,7 @@ const en: Record<I18nKey, string> = {
   "footer.updateReady": "Restart for v{version}",
   "footer.updateDownloading": "Updating {progress}%",
   "footer.updateAvailable": "Update v{version}",
+  "footer.dismissUpdateTitle": "Dismiss this version",
 
   // Toasts
   "toast.launchFailed": "Launch failed",
@@ -383,6 +388,9 @@ const en: Record<I18nKey, string> = {
   "tray.show": "Show Link ({hotkey})",
   "tray.importDesktop": "Import Desktop Shortcuts",
   "tray.settings": "Settings",
+  "tray.updateAvailable": "Update Available (v{version})",
+  "tray.updateDownloading": "Downloading Update ({progress}%)",
+  "tray.updateReady": "Restart to Install v{version}",
   "tray.quit": "Quit Link",
   "dialog.pickFiles": "Select apps or shortcuts to add",
   "dialog.pickFolder": "Select folders to add",

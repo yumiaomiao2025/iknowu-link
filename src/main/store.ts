@@ -131,12 +131,17 @@ export function loadState(): DeckState {
     const rawLang = parsed.settings?.language;
     const language: LanguageMode =
       rawLang === "zh-CN" || rawLang === "en" ? rawLang : "system";
+    const dismissedUpdateVersion =
+      typeof parsed.settings?.dismissedUpdateVersion === "string"
+        ? parsed.settings.dismissedUpdateVersion
+        : undefined;
     const settings: DeckSettings = {
       ...DEFAULT_SETTINGS,
       ...(parsed.settings ?? {}),
       language,
       displayMode,
       displayId,
+      dismissedUpdateVersion,
       opacity,
       columns,
     };

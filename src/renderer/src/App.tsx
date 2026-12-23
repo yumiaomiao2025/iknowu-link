@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpCircle, Download, Globe, Plus, Search, Settings, SlidersHorizontal } from "lucide-react";
+import { ArrowUpCircle, Download, Globe, Plus, Search, Settings, SlidersHorizontal, X } from "lucide-react";
 import { localizeCategoryName, resolveLocale, t } from "../../shared/i18n";
 import type {
   Category,
@@ -53,6 +53,7 @@ export function App() {
   } | null>(null);
   const [editingItem, setEditingItem] = useState<DeckItem | null>(null);
   const [showSettings, setShowSettings] = useState<boolean>(false);
+  const [settingsFocusSection, setSettingsFocusSection] = useState<"update" | null>(null);
   const [importing, setImporting] = useState<boolean>(false);
   const [displays, setDisplays] = useState<DisplayInfo[]>([]);
   const [updateState, setUpdateState] = useState<UpdateState | null>(null);
@@ -112,7 +113,8 @@ export function App() {
       setSelectedIndex(0);
       setContextMenu(null);
     });
-    const offSettings = window.deck.onOpenSettings(() => {
+    const offSettings = window.deck.onOpenSettings((section) => {
+      setSettingsFocusSection(section === "update" ? "update" : null);
       setShowSettings(true);
     });
     return () => {
@@ -475,6 +477,15 @@ export function App() {
   const activeTabLabel = tabs.find((tItem) => tItem.id === activeTab)?.name ?? t(locale, "tab.all");
   const hotkeyLabel = formatHotkeyLabel(state?.settings.hotkey ?? "Alt+Q");
   const totalItems = state?.items.length ?? 0;
+  const isUpdateDismissed =
+    updateState?.phase === "available" &&
+    Boolean(updateState.latestVersion) &&
+    state?.settings.dismissedUpdateVersion === updateState.latestVersion;
+  const showUpdateBadge =
+    Boolean(updateState) &&
+    (updateState?.phase === "downloaded" ||
+      updateState?.phase === "downloading" ||
+      (updateState?.phase === "available" && !isUpdateDismissed));
 
   return (
     <div
@@ -670,13 +681,13 @@ export function App() {
         {/* Minimal bottom footer */}
         <footer className="deck-footer">
           <div className="footer-left">
-            {updateState &&
-              (updateState.phase === "available" ||
-                updateState.phase === "downloading" ||
-                updateState.phase === "downloaded") && (
+            {showUpdateBadge && updateState && (
+              <div
+                className={`footer-update-pill ${updateState.phase === "downloaded" ? "ready" : ""}`}
+              >
                 <button
                   type="button"
-                  className={`footer-update-btn ${updateState.phase === "downloaded" ? "ready" : ""}`}
+                  className="footer-update-btn"
                   title={
                     updateState.phase === "downloaded"
                       ? t(locale, "footer.updateReadyTitle")
@@ -690,6 +701,7 @@ export function App() {
                     if (updateState.phase === "downloaded") {
                       void window.deck.installUpdate();
                     } else {
+                      setSettingsFocusSection("update");
                       setShowSettings(true);
                     }
                   }}
@@ -709,7 +721,23 @@ export function App() {
                           })}
                   </span>
                 </button>
-              )}
+                {updateState.phase === "available" && updateState.latestVersion && (
+                  <button
+                    type="button"
+                    className="footer-update-dismiss"
+                    title={t(locale, "footer.dismissUpdateTitle")}
+                    aria-label={t(locale, "footer.dismissUpdateTitle")}
+                    onClick={() => {
+                      void window.deck
+                        .updateSettings({ dismissedUpdateVersion: updateState.latestVersion })
+                        .then((res) => setState(res.state));
+                    }}
+                  >
+                    <X size={10} />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
           <div className="footer-hint">{t(locale, "footer.hint")}</div>
           <div className="footer-tools">
@@ -733,9 +761,18 @@ export function App() {
               type="button"
               className="footer-icon-btn"
               title={t(locale, "footer.settingsTitle")}
-              onClick={() => setShowSettings(true)}
+              onClick={() => {
+                setSettingsFocusSection(showUpdateBadge ? "update" : null);
+                setShowSettings(true);
+              }}
             >
               {totalItems > 0 ? <SlidersHorizontal size={13} /> : <Settings size={13} />}
+              {showUpdateBadge && (
+                <span
+                  className={`footer-icon-dot ${updateState?.phase === "downloaded" ? "ready" : ""}`}
+                  aria-hidden="true"
+                />
+              )}
             </button>
           </div>
         </footer>
@@ -798,7 +835,11 @@ export function App() {
             displays={displays}
             updateState={updateState}
             locale={locale}
-            onClose={() => setShowSettings(false)}
+            focusSection={settingsFocusSection}
+            onClose={() => {
+              setShowSettings(false);
+              setSettingsFocusSection(null);
+            }}
             onUpdateSettings={async (patch: Partial<DeckSettings>) => {
               const res = await window.deck.updateSettings(patch);
               setState(res.state);
