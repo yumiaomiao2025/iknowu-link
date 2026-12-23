@@ -1,7 +1,7 @@
 {
   "name": "iknowu-link",
   "productName": "Link",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "type": "module",
   "description": "Minimal Windows hotkey launcher & shortcut deck | 极简 Windows 快捷键呼出式快捷方式工作台",

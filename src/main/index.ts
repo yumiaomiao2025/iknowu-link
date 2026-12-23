@@ -56,6 +56,8 @@ protocol.registerSchemesAsPrivileged([
 const WINDOW_WIDTH = 824;
 const WINDOW_HEIGHT = 508;
 const IDLE_COLD_SLEEP_MS = 3 * 60 * 1000;
+const AUTO_START_ARG = "--hidden";
+const launchedHidden = process.argv.includes(AUTO_START_ARG);
 
 let mainWindow: BrowserWindow | null = null;
 let tray: AppTray | null = null;
@@ -224,7 +226,11 @@ function registerHotkey(hotkey: string): { ok: boolean; error?: string } {
 
 function applyAutoStart(enabled: boolean): void {
   if (!app.isPackaged) return;
-  app.setLoginItemSettings({ openAtLogin: enabled });
+  app.setLoginItemSettings({
+    openAtLogin: enabled,
+    path: process.execPath,
+    args: enabled ? [AUTO_START_ARG] : [],
+  });
 }
 
 function createWindow(): BrowserWindow {
@@ -278,6 +284,12 @@ function createWindow(): BrowserWindow {
   }
 
   win.once("ready-to-show", () => {
+    if (launchedHidden) {
+      win.setIgnoreMouseEvents(true);
+      win.setAlwaysOnTop(false);
+      win.webContents.send("deck:hot-hide");
+      return;
+    }
     showWindow();
   });
 
@@ -569,7 +581,8 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle("deck:relaunch", () => {
     isQuitting = true;
-    app.relaunch();
+    const args = process.argv.slice(1).filter((arg) => arg !== AUTO_START_ARG);
+    app.relaunch({ args });
     app.quit();
   });
 
@@ -607,6 +620,10 @@ if (!gotLock) {
     });
 
     state = bootState;
+    if (state.settings.autoStart) {
+      // Ensure existing Windows login item entry includes --hidden for silent boot
+      applyAutoStart(true);
+    }
     registerIpcHandlers();
     mainWindow = createWindow();
     screen.on("display-added", broadcastDisplays);
