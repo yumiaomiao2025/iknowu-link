@@ -491,6 +491,16 @@ export function App() {
     <div
       ref={viewportRef}
       className="viewport"
+      onMouseDown={(e) => {
+        if (
+          e.target === viewportRef.current &&
+          state?.settings.hideOnBlur &&
+          !editingItem &&
+          !showSettings
+        ) {
+          void window.deck.hide();
+        }
+      }}
       onDragEnter={handleViewportDragEnter}
       onDragOver={handleViewportDragOver}
       onDragLeave={handleViewportDragLeave}

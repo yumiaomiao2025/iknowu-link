@@ -54,8 +54,8 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
-const WINDOW_WIDTH = 824;
-const WINDOW_HEIGHT = 508;
+const WINDOW_WIDTH = 864;
+const WINDOW_HEIGHT = 548;
 const IDLE_COLD_SLEEP_MS = 3 * 60 * 1000;
 const STARTUP_UPDATE_DELAY_MS = 15 * 1000;
 const STARTUP_UPDATE_RETRY_MS = 2 * 60 * 1000;

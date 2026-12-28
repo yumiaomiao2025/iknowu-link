@@ -570,7 +570,7 @@ export function SettingsModal({
                   <div className="setting-row">
                     <span>
                       {t(locale, "settings.currentVersion", {
-                        version: updateState?.currentVersion ?? "0.2.3",
+                        version: updateState?.currentVersion ?? "0.2.4",
                       })}
                       {updateState?.isPortable ? t(locale, "settings.portableTag") : ""}
                     </span>
