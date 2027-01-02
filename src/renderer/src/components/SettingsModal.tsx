@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AppWindow,
   ArrowUpCircle,
   Check,
   Database,
@@ -29,6 +30,7 @@ import type {
   DisplayInfo,
   LanguageMode,
   Locale,
+  PinnedMode,
   UpdateState,
 } from "../../../shared/types";
 import { CustomSelect } from "./CustomSelect";
@@ -56,6 +58,7 @@ interface SettingsModalProps {
     patch: Partial<Pick<DeckItem, "categoryId" | "tagIds" | "pinned">>
   ) => Promise<void>;
   onImportDesktop: () => Promise<void>;
+  onOpenAppPicker: () => void;
   onRefreshIcons: () => Promise<void>;
   onPickFiles: () => Promise<void>;
   onPickFolder: () => Promise<void>;
@@ -99,6 +102,7 @@ export function SettingsModal({
   onSaveCategories,
   onUpdateItem,
   onImportDesktop,
+  onOpenAppPicker,
   onRefreshIcons,
   onPickFiles,
   onPickFolder,
@@ -531,6 +535,37 @@ export function SettingsModal({
                       onChange={handleDisplaySelectChange}
                     />
                   </div>
+                  <div className="setting-row">
+                    <span>{t(locale, "settings.pinnedMode")}</span>
+                    <div className="segmented">
+                      {(
+                        [
+                          { id: "manual", label: t(locale, "settings.pinnedManual") },
+                          { id: "auto", label: t(locale, "settings.pinnedAuto") },
+                          { id: "hybrid", label: t(locale, "settings.pinnedHybrid") },
+                        ] as Array<{ id: PinnedMode; label: string }>
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`seg-btn ${(settings.pinnedMode ?? "manual") === opt.id ? "active" : ""}`}
+                          onClick={() => void onUpdateSettings({ pinnedMode: opt.id })}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="setting-subhint">
+                    {t(
+                      locale,
+                      settings.pinnedMode === "auto"
+                        ? "settings.pinnedHintAuto"
+                        : settings.pinnedMode === "hybrid"
+                          ? "settings.pinnedHintHybrid"
+                          : "settings.pinnedHintManual"
+                    )}
+                  </div>
                   <ToggleSwitch
                     label={t(locale, "settings.hideOnLaunch")}
                     checked={settings.hideOnLaunch}
@@ -570,7 +605,7 @@ export function SettingsModal({
                   <div className="setting-row">
                     <span>
                       {t(locale, "settings.currentVersion", {
-                        version: updateState?.currentVersion ?? "0.2.4",
+                        version: updateState?.currentVersion ?? "0.3.0",
                       })}
                       {updateState?.isPortable ? t(locale, "settings.portableTag") : ""}
                     </span>
@@ -1152,6 +1187,10 @@ export function SettingsModal({
                 <div className="settings-group">
                   <div className="group-title">{t(locale, "settings.dataImportGroup")}</div>
                   <div className="quick-add-grid">
+                    <button type="button" className="btn-primary btn-sm quick-add-span" onClick={onOpenAppPicker}>
+                      <AppWindow size={13} />
+                      <span>{t(locale, "settings.dataBrowseApps")}</span>
+                    </button>
                     <button type="button" className="btn-ghost btn-sm" onClick={() => void onImportDesktop()}>
                       <Download size={13} />
                       <span>{t(locale, "settings.dataScanDesktop")}</span>

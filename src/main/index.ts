@@ -1,9 +1,11 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   BrowserWindow,
   app,
+  clipboard,
   dialog,
   globalShortcut,
   ipcMain,
@@ -14,12 +16,15 @@ import {
 import { resolveLocale, t } from "../shared/i18n";
 import type {
   Category,
+  ClipboardAddResult,
   DeckItem,
   DeckSettings,
   DeckState,
   DisplayInfo,
+  InstalledAppEntry,
   Locale,
 } from "../shared/types";
+import { createDeckItemFromInstalledApp, listInstalledApps } from "./installedApps";
 import {
   createItemsFromPaths,
   launchDeckItem,
@@ -359,6 +364,189 @@ async function handleAddPaths(paths: string[], categoryId: string) {
   return { added: added.length, skipped, state };
 }
 
+async function handleAddInstalledApp(entry: InstalledAppEntry, categoryId: string) {
+  const existingKeys = new Set(state.items.map((item) => normalizeTargetKey(item.target)));
+  const key = normalizeTargetKey(entry.target);
+  if (existingKeys.has(key)) {
+    return { added: 0, skipped: 1, state };
+  }
+
+  const activeCatObj = state.categories.find((c) => c.id === categoryId);
+  const isTagTarget = activeCatObj?.mode === "tag";
+  const targetCategory =
+    categoryId === "all" || categoryId === "pinned" || isTagTarget ? undefined : categoryId;
+
+  const rawItem = await createDeckItemFromInstalledApp(entry, targetCategory, !targetCategory);
+  const item = externalizeItemIcons([rawItem]).items[0];
+  if (categoryId === "pinned") {
+    item.pinned = true;
+  }
+  if (isTagTarget && activeCatObj) {
+    item.tagIds = [activeCatObj.id];
+  }
+
+  state = { ...state, items: [...state.items, item] };
+  saveState(state);
+  broadcastState();
+  return { added: 1, skipped: 0, state };
+}
+
+function addUrlToState(payload: {
+  name: string;
+  url: string;
+  categoryId: string;
+  pinned?: boolean;
+}) {
+  const rawUrl = payload.url.trim();
+  const url = /^[a-z][a-z0-9+.-]*:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+  const name = payload.name.trim() || url.replace(/^https?:\/\//i, "").split("/")[0];
+  const existingKeys = new Set(state.items.map((item) => normalizeTargetKey(item.target)));
+  if (existingKeys.has(normalizeTargetKey(url))) {
+    return { added: 0, skipped: 1, state };
+  }
+  const groupCats = state.categories.filter((c) => c.mode !== "tag");
+  const fallbackCat = groupCats[0]?.id ?? state.categories[0]?.id ?? "tools";
+  const chosen = state.categories.find((c) => c.id === payload.categoryId);
+  const isTag = chosen?.mode === "tag";
+  const item: DeckItem = {
+    id: crypto.randomUUID(),
+    name,
+    target: url,
+    kind: "url",
+    categoryId: !isTag && chosen ? chosen.id : fallbackCat,
+    tagIds: isTag && chosen ? [chosen.id] : [],
+    pinned: Boolean(payload.pinned || payload.categoryId === "pinned"),
+    launchCount: 0,
+    createdAt: Date.now(),
+  };
+  state = { ...state, items: [...state.items, item] };
+  saveState(state);
+  broadcastState();
+  return { added: 1, skipped: 0, state };
+}
+
+async function readNativeClipboardFiles(): Promise<string[]> {
+  const found: string[] = [];
+  const pushIfExists = (raw: string) => {
+    const p = raw.trim();
+    if (!p || !fs.existsSync(p)) return;
+    if (!found.some((x) => x.toLowerCase() === p.toLowerCase())) {
+      found.push(p);
+    }
+  };
+
+  try {
+    const items = await clipboard.read();
+    for (const item of items) {
+      if (item.types.includes("text/uri-list")) {
+        const blob = await item.getType("text/uri-list");
+        if ("text" in blob) {
+          const uriList = await blob.text();
+          for (const line of uriList.split(/\r?\n/)) {
+            const trimmed = line.trim();
+            if (trimmed.startsWith("file://")) {
+              try {
+                pushIfExists(fileURLToPath(trimmed));
+              } catch {
+                // ignore malformed URI
+              }
+            }
+          }
+        }
+      }
+
+      if (found.length === 0 && process.platform === "win32") {
+        const fileNameWType = item.types.find((tp) => /FileNameW/i.test(tp));
+        if (fileNameWType) {
+          const blob = await item.getType(fileNameWType);
+          if ("arrayBuffer" in blob) {
+            const buf = Buffer.from(await blob.arrayBuffer());
+            const decoded = buf.toString("utf16le").replace(/\0+$/, "");
+            pushIfExists(decoded);
+          }
+        }
+      }
+    }
+  } catch {
+    // ignore clipboard read failure
+  }
+
+  return found;
+}
+
+async function handlePasteClipboard(
+  categoryId: string,
+  rawText?: string
+): Promise<ClipboardAddResult> {
+  if (!rawText) {
+    const copiedFiles = await readNativeClipboardFiles();
+    if (copiedFiles.length > 0) {
+      const res = await handleAddPaths(copiedFiles, categoryId);
+      return { handled: true, added: res.added, skipped: res.skipped, state: res.state };
+    }
+  }
+
+  const text = (rawText ?? (await clipboard.readText()) ?? "").trim();
+  if (!text) {
+    return { handled: false, added: 0, skipped: 0, state };
+  }
+
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim().replace(/^["'](.*)["']$/, "$1").trim())
+    .filter(Boolean);
+
+  if (lines.length === 0) {
+    return { handled: false, added: 0, skipped: 0, state };
+  }
+
+  const localPaths: string[] = [];
+  const webUrls: string[] = [];
+  let missingPathCount = 0;
+
+  for (const line of lines) {
+    if (/^https?:\/\/\S+$/i.test(line)) {
+      webUrls.push(line);
+    } else if (/^([a-zA-Z]:[\\/]|\\\\)/.test(line)) {
+      if (fs.existsSync(line)) {
+        localPaths.push(line);
+      } else {
+        missingPathCount += 1;
+      }
+    } else {
+      // Contains ordinary non-path text -> let normal search input paste handle it
+      return { handled: false, added: 0, skipped: 0, state };
+    }
+  }
+
+  if (localPaths.length === 0 && webUrls.length === 0) {
+    return {
+      handled: true,
+      added: 0,
+      skipped: 0,
+      invalid: missingPathCount > 0,
+      state,
+    };
+  }
+
+  let totalAdded = 0;
+  let totalSkipped = 0;
+
+  if (localPaths.length > 0) {
+    const res = await handleAddPaths(localPaths, categoryId);
+    totalAdded += res.added;
+    totalSkipped += res.skipped;
+  }
+
+  for (const url of webUrls) {
+    const res = addUrlToState({ name: "", url, categoryId });
+    totalAdded += res.added;
+    totalSkipped += res.skipped;
+  }
+
+  return { handled: true, added: totalAdded, skipped: totalSkipped, state };
+}
+
 async function handleRefreshIcons() {
   const updated = externalizeItemIcons(await refreshItemIcons(state.items)).items;
   state = { ...state, items: updated };
@@ -411,34 +599,20 @@ function registerIpcHandlers(): void {
     (
       _e,
       payload: { name: string; url: string; categoryId: string; pinned?: boolean }
-    ) => {
-      const rawUrl = payload.url.trim();
-      const url = /^[a-z][a-z0-9+.-]*:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
-      const name = payload.name.trim() || url.replace(/^https?:\/\//i, "").split("/")[0];
-      const existingKeys = new Set(state.items.map((item) => normalizeTargetKey(item.target)));
-      if (existingKeys.has(normalizeTargetKey(url))) {
-        return { added: 0, skipped: 1, state };
-      }
-      const groupCats = state.categories.filter((c) => c.mode !== "tag");
-      const fallbackCat = groupCats[0]?.id ?? state.categories[0]?.id ?? "tools";
-      const chosen = state.categories.find((c) => c.id === payload.categoryId);
-      const isTag = chosen?.mode === "tag";
-      const item: DeckItem = {
-        id: crypto.randomUUID(),
-        name,
-        target: url,
-        kind: "url",
-        categoryId: !isTag && chosen ? chosen.id : fallbackCat,
-        tagIds: isTag && chosen ? [chosen.id] : [],
-        pinned: Boolean(payload.pinned),
-        launchCount: 0,
-        createdAt: Date.now(),
-      };
-      state = { ...state, items: [...state.items, item] };
-      saveState(state);
-      broadcastState();
-      return { added: 1, skipped: 0, state };
-    }
+    ) => addUrlToState(payload)
+  );
+
+  ipcMain.handle("deck:pasteClipboard", (_e, categoryId: string, rawText?: string) =>
+    handlePasteClipboard(categoryId, rawText)
+  );
+
+  ipcMain.handle("deck:listInstalledApps", (_e, forceRefresh = false) =>
+    listInstalledApps(Boolean(forceRefresh))
+  );
+
+  ipcMain.handle(
+    "deck:addInstalledApp",
+    (_e, entry: InstalledAppEntry, categoryId: string) => handleAddInstalledApp(entry, categoryId)
   );
 
   ipcMain.handle("deck:pickFiles", async (_e, categoryId: string) => {

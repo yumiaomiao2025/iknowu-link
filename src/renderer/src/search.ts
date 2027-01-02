@@ -1,11 +1,17 @@
 import PinyinMatch from "pinyin-match";
-import type { DeckItem } from "../../shared/types";
+import type { ItemKind } from "../../shared/types";
+
+export interface SearchableEntry {
+  name: string;
+  target: string;
+  kind: ItemKind;
+}
 
 const CJK_RE = /[\u3400-\u9fff]/;
 const HTTP_URL_RE = /^https?:\/\//i;
 const GENERIC_EXE_STEMS = new Set(["launcher", "client", "app", "main", "start", "run", "game"]);
 
-function extractTargetSearchText(item: DeckItem): { text: string; isWebUrl: boolean } {
+function extractTargetSearchText(item: SearchableEntry): { text: string; isWebUrl: boolean } {
   const raw = item.target.trim();
   if (!raw) return { text: "", isWebUrl: false };
 
@@ -47,7 +53,7 @@ function isWordBoundaryMatch(text: string, token: string): boolean {
   return /[\s\-_.·/\\(（【《]/.test(prev);
 }
 
-function scoreToken(item: DeckItem, token: string): number {
+function scoreToken(item: SearchableEntry, token: string): number {
   const nameLower = item.name.toLowerCase();
 
   if (nameLower === token) return 100;
@@ -84,7 +90,7 @@ function scoreToken(item: DeckItem, token: string): number {
   return 0;
 }
 
-export function scoreItemSearch(item: DeckItem, rawQuery: string): number {
+export function scoreItemSearch(item: SearchableEntry, rawQuery: string): number {
   const tokens = rawQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (tokens.length === 0) return 1;
 
@@ -97,11 +103,11 @@ export function scoreItemSearch(item: DeckItem, rawQuery: string): number {
   return total / tokens.length;
 }
 
-export function filterAndRankItems(items: DeckItem[], rawQuery: string): DeckItem[] {
+export function filterAndRankItems<T extends SearchableEntry>(items: T[], rawQuery: string): T[] {
   const q = rawQuery.trim();
   if (!q) return items;
 
-  const scored: Array<{ item: DeckItem; score: number; index: number }> = [];
+  const scored: Array<{ item: T; score: number; index: number }> = [];
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
     const score = scoreItemSearch(item, q);

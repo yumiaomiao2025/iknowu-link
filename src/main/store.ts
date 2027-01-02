@@ -2,7 +2,14 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { app } from "electron";
-import type { Category, DeckItem, DeckSettings, DeckState, LanguageMode } from "../shared/types";
+import type {
+  Category,
+  DeckItem,
+  DeckSettings,
+  DeckState,
+  LanguageMode,
+  PinnedMode,
+} from "../shared/types";
 import { getDefaultCategoryName, resolveLocale } from "../shared/i18n";
 
 export const DEFAULT_CATEGORIES: Category[] = [
@@ -18,6 +25,7 @@ export const DEFAULT_SETTINGS: DeckSettings = {
   hideOnBlur: true,
   hideOnLaunch: true,
   showPinned: true,
+  pinnedMode: "manual",
   lowMemoryMode: false,
   displayMode: "cursor",
   opacity: 0.96,
@@ -135,10 +143,14 @@ export function loadState(): DeckState {
       typeof parsed.settings?.dismissedUpdateVersion === "string"
         ? parsed.settings.dismissedUpdateVersion
         : undefined;
+    const rawPinnedMode = parsed.settings?.pinnedMode;
+    const pinnedMode: PinnedMode =
+      rawPinnedMode === "auto" || rawPinnedMode === "hybrid" ? rawPinnedMode : "manual";
     const settings: DeckSettings = {
       ...DEFAULT_SETTINGS,
       ...(parsed.settings ?? {}),
       language,
+      pinnedMode,
       displayMode,
       displayId,
       dismissedUpdateVersion,

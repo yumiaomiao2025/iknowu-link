@@ -6,6 +6,7 @@ import type {
   DeckSettings,
   DeckState,
   DisplayInfo,
+  InstalledAppEntry,
   UpdateState,
 } from "../shared/types";
 
@@ -20,6 +21,12 @@ const api: DeckBridge = {
     ipcRenderer.invoke("deck:addUrl", payload),
   pickFiles: (categoryId: string) => ipcRenderer.invoke("deck:pickFiles", categoryId),
   pickFolder: (categoryId: string) => ipcRenderer.invoke("deck:pickFolder", categoryId),
+  pasteClipboard: (categoryId: string, rawText?: string) =>
+    ipcRenderer.invoke("deck:pasteClipboard", categoryId, rawText),
+  listInstalledApps: (forceRefresh?: boolean) =>
+    ipcRenderer.invoke("deck:listInstalledApps", forceRefresh),
+  addInstalledApp: (entry: InstalledAppEntry, categoryId: string) =>
+    ipcRenderer.invoke("deck:addInstalledApp", entry, categoryId),
   updateItem: (
     id: string,
     patch: Partial<Pick<DeckItem, "name" | "categoryId" | "tagIds" | "pinned" | "target" | "args">>

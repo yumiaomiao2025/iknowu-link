@@ -20,6 +20,61 @@ using System.IO;
 using System.Runtime.InteropServices;
 
 public class DeckWinIcon {
+    [ComImport, Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellItemImageFactory {
+        void GetImage([In, MarshalAs(UnmanagedType.Struct)] SIZE size, [In] int flags, out IntPtr phbm);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct SIZE { public int cx; public int cy; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct BITMAP {
+        public int bmType;
+        public int bmWidth;
+        public int bmHeight;
+        public int bmWidthBytes;
+        public short bmPlanes;
+        public short bmBitsPixel;
+        public IntPtr bmBits;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct BITMAPINFOHEADER {
+        public uint biSize;
+        public int biWidth;
+        public int biHeight;
+        public ushort biPlanes;
+        public ushort biBitCount;
+        public uint biCompression;
+        public uint biSizeImage;
+        public int biXPelsPerMeter;
+        public int biYPelsPerMeter;
+        public uint biClrUsed;
+        public uint biClrImportant;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+    static extern void SHCreateItemFromParsingName(
+        string pszPath, IntPtr pbc,
+        [In, MarshalAs(UnmanagedType.LPStruct)] Guid riid,
+        out IShellItemImageFactory ppv);
+
+    [DllImport("gdi32.dll")]
+    static extern bool DeleteObject(IntPtr hObject);
+
+    [DllImport("gdi32.dll")]
+    static extern int GetObject(IntPtr hgdiobj, int cbBuffer, out BITMAP lpvObject);
+
+    [DllImport("gdi32.dll")]
+    static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+
+    [DllImport("gdi32.dll")]
+    static extern bool DeleteDC(IntPtr hdc);
+
+    [DllImport("gdi32.dll")]
+    static extern int GetDIBits(IntPtr hdc, IntPtr hbm, uint start, uint cLines, byte[] lpvBits, ref BITMAPINFOHEADER lpbmi, uint usage);
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern uint PrivateExtractIcons(
         string lpszFile, int nIconIndex, int cxIcon, int cyIcon,
@@ -35,8 +90,72 @@ public class DeckWinIcon {
         }
     }
 
+    private static Bitmap HBitmapToArgbBitmap(IntPtr hbm) {
+        BITMAP bm;
+        if (GetObject(hbm, Marshal.SizeOf(typeof(BITMAP)), out bm) == 0 || bm.bmWidth <= 0 || bm.bmHeight <= 0) {
+            return Image.FromHbitmap(hbm);
+        }
+        int w = bm.bmWidth;
+        int h = Math.Abs(bm.bmHeight);
+        var bmi = new BITMAPINFOHEADER {
+            biSize = (uint)Marshal.SizeOf(typeof(BITMAPINFOHEADER)),
+            biWidth = w,
+            biHeight = -h,
+            biPlanes = 1,
+            biBitCount = 32,
+            biCompression = 0
+        };
+        byte[] pixels = new byte[w * h * 4];
+        IntPtr hdc = CreateCompatibleDC(IntPtr.Zero);
+        try {
+            int res = GetDIBits(hdc, hbm, 0, (uint)h, pixels, ref bmi, 0);
+            if (res == 0) return Image.FromHbitmap(hbm);
+        } finally {
+            DeleteDC(hdc);
+        }
+        bool hasAlpha = false;
+        for (int i = 3; i < pixels.Length; i += 4) {
+            if (pixels[i] != 0) { hasAlpha = true; break; }
+        }
+        if (!hasAlpha) {
+            for (int i = 3; i < pixels.Length; i += 4) pixels[i] = 255;
+        }
+        var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+        var data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+        try {
+            Marshal.Copy(pixels, 0, data.Scan0, pixels.Length);
+        } finally {
+            bmp.UnlockBits(data);
+        }
+        return bmp;
+    }
+
+    public static string ExtractShellItemDataUrl(string parsingName, int size) {
+        try {
+            var iid = new Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b");
+            IShellItemImageFactory factory;
+            SHCreateItemFromParsingName(parsingName, IntPtr.Zero, iid, out factory);
+            IntPtr hbm;
+            factory.GetImage(new SIZE { cx = size, cy = size }, 0x04, out hbm);
+            if (hbm == IntPtr.Zero) return null;
+            try {
+                using (var bmp = HBitmapToArgbBitmap(hbm)) {
+                    return BitmapToDataUrl(bmp);
+                }
+            } finally {
+                DeleteObject(hbm);
+            }
+        } catch {
+            return null;
+        }
+    }
+
     public static string ExtractDataUrl(string filePath, int index, int size) {
-        if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath)) return null;
+        if (string.IsNullOrEmpty(filePath)) return null;
+        if (filePath.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) {
+            return ExtractShellItemDataUrl(filePath, size);
+        }
+        if (!File.Exists(filePath)) return null;
         IntPtr[] hIcons = new IntPtr[1];
         uint[] ids = new uint[1];
         uint count = PrivateExtractIcons(filePath, index, size, size, hIcons, ids, 1, 0);

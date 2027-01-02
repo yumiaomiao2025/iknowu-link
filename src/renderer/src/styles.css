@@ -445,6 +445,16 @@ body,
   background: rgba(255, 255, 255, 0.08);
 }
 
+.footer-icon-btn.pinned {
+  color: #7cc4ff;
+  background: rgba(79, 168, 255, 0.18);
+}
+
+.footer-icon-btn.pinned:hover {
+  color: #bfe1ff;
+  background: rgba(79, 168, 255, 0.28);
+}
+
 /* Empty State */
 .empty-state {
   height: 100%;
@@ -744,6 +754,13 @@ body,
   gap: 12px;
   font-size: 12.5px;
   color: rgba(235, 242, 248, 0.88);
+}
+
+.setting-subhint {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.44);
+  margin-top: -4px;
+  line-height: 1.45;
 }
 
 .segmented {
@@ -1285,9 +1302,208 @@ body,
   gap: 8px;
 }
 
-.quick-add-grid .btn-ghost {
+.quick-add-grid .btn-ghost,
+.quick-add-grid .btn-primary {
   justify-content: center;
   padding: 7px 10px;
+}
+
+.quick-add-span {
+  grid-column: 1 / -1;
+}
+
+/* Installed Apps Picker Modal */
+.modal-apps {
+  width: 600px;
+  height: 410px;
+  max-height: 95%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.apps-header-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.apps-target-pill {
+  font-size: 11px;
+  font-weight: 400;
+  color: rgba(184, 222, 255, 0.85);
+  background: rgba(79, 168, 255, 0.14);
+  border: 1px solid rgba(90, 178, 255, 0.26);
+  border-radius: 999px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.apps-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.apps-toolbar {
+  padding: 10px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.apps-search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+.apps-search-box:focus-within {
+  border-color: rgba(90, 178, 255, 0.78);
+}
+
+.apps-search-box input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #f4f8fc;
+  font-size: 12.5px;
+  font-family: inherit;
+}
+
+.apps-search-box input::placeholder {
+  color: rgba(255, 255, 255, 0.38);
+}
+
+.apps-filter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.apps-count-label {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.44);
+  white-space: nowrap;
+}
+
+.apps-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 14px 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.apps-list::-webkit-scrollbar {
+  width: 5px;
+}
+
+.apps-list::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+}
+
+.apps-empty {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.44);
+}
+
+.app-pick-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.055);
+  transition: background 110ms ease, border-color 110ms ease;
+}
+
+.app-pick-row:hover {
+  background: rgba(255, 255, 255, 0.075);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.app-pick-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.app-pick-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.app-pick-name {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: rgba(244, 248, 252, 0.94);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-source-tag {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(220, 232, 244, 0.68);
+}
+
+.app-source-tag.source-uwp {
+  background: rgba(79, 168, 255, 0.14);
+  color: #9ad0ff;
+}
+
+.app-source-tag.source-desktop {
+  background: rgba(110, 214, 155, 0.14);
+  color: #9fe8be;
+}
+
+.app-pick-sub {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.38);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.btn-added {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 8px;
+  border: 1px solid rgba(78, 214, 145, 0.28);
+  background: rgba(66, 201, 132, 0.12);
+  color: #9ee8be;
+  font-weight: 500;
+  cursor: default;
+  flex-shrink: 0;
 }
 
 .url-side-control {

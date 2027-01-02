@@ -242,6 +242,13 @@ export async function refreshItemIcons(items: DeckItem[]): Promise<DeckItem[]> {
   const reqs: IconExtractRequest[] = [];
   for (const item of items) {
     if (item.kind === "folder") continue;
+    if (/^shell:/i.test(item.target)) {
+      reqs.push({
+        id: item.id,
+        candidates: [{ path: item.target, index: 0 }],
+      });
+      continue;
+    }
     if (/^[a-z]+:\/\//i.test(item.target)) continue;
     if (!fs.existsSync(item.target)) continue;
     reqs.push({
@@ -321,6 +328,15 @@ function splitArgs(raw: string): string[] {
 
 export async function launchDeckItem(item: DeckItem): Promise<{ ok: boolean; error?: string }> {
   try {
+    if (/^shell:/i.test(item.target)) {
+      const child = spawn("explorer.exe", [item.target], {
+        detached: true,
+        stdio: "ignore",
+      });
+      child.unref();
+      return { ok: true };
+    }
+
     if (item.kind === "url" || /^[a-z][a-z0-9+.-]*:\/\//i.test(item.target)) {
       await shell.openExternal(item.target);
       return { ok: true };

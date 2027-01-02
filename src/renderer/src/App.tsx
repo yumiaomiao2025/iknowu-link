@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpCircle, Download, Globe, Plus, Search, Settings, SlidersHorizontal, X } from "lucide-react";
+import {
+  AppWindow,
+  ArrowUpCircle,
+  Download,
+  Globe,
+  Pin,
+  Plus,
+  Search,
+  Settings,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
 import { localizeCategoryName, resolveLocale, t } from "../../shared/i18n";
 import type {
   Category,
@@ -7,12 +18,15 @@ import type {
   DeckSettings,
   DeckState,
   DisplayInfo,
+  InstalledAppEntry,
   Locale,
+  PinnedMode,
   UpdateState,
 } from "../../shared/types";
 import { ContextMenu } from "./components/ContextMenu";
 import { EditItemModal } from "./components/EditItemModal";
 import { FolderIcon } from "./components/FolderIcon";
+import { InstalledAppsModal } from "./components/InstalledAppsModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { filterAndRankItems } from "./search";
 
@@ -54,6 +68,9 @@ export function App() {
   const [editingItem, setEditingItem] = useState<DeckItem | null>(null);
   const [showSettings, setShowSettings] = useState<boolean>(false);
   const [settingsFocusSection, setSettingsFocusSection] = useState<"update" | null>(null);
+  const [showAppPicker, setShowAppPicker] = useState<boolean>(false);
+  const [appPickerInitialQuery, setAppPickerInitialQuery] = useState<string>("");
+  const [userPinned, setUserPinned] = useState<boolean>(false);
   const [importing, setImporting] = useState<boolean>(false);
   const [displays, setDisplays] = useState<DisplayInfo[]>([]);
   const [updateState, setUpdateState] = useState<UpdateState | null>(null);
@@ -128,11 +145,12 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const pinned = Boolean(editingItem || showSettings);
+    const pinned = Boolean(editingItem || showSettings || showAppPicker || userPinned);
     void window.deck.setPinWindow(pinned);
-  }, [editingItem, showSettings]);
+  }, [editingItem, showSettings, showAppPicker, userPinned]);
 
   const showPinned = state?.settings.showPinned ?? true;
+  const pinnedMode: PinnedMode = state?.settings.pinnedMode ?? "manual";
 
   const tabs = useMemo(() => {
     const visibleCats = (state?.categories ?? []).filter((c) => !c.hidden);
@@ -170,19 +188,32 @@ export function App() {
 
   const filteredItems = useMemo(() => {
     const items = state?.items ?? [];
-    const scoped = items.filter((item) => {
-      if (activeTab === "pinned" && !item.pinned) return false;
-      if (activeTab !== "all" && activeTab !== "pinned") {
-        if (activeCategoryObj?.mode === "tag") {
-          if (!(item.tagIds ?? []).includes(activeTab)) return false;
-        } else if (item.categoryId !== activeTab) {
-          return false;
-        }
+    let scoped: DeckItem[];
+    if (activeTab === "pinned") {
+      if (pinnedMode === "auto") {
+        scoped = items
+          .filter((item) => item.launchCount > 0)
+          .sort((a, b) => b.launchCount - a.launchCount)
+          .slice(0, 15);
+      } else if (pinnedMode === "hybrid") {
+        const manual = items.filter((item) => item.pinned);
+        const auto = items
+          .filter((item) => !item.pinned && item.launchCount > 0)
+          .sort((a, b) => b.launchCount - a.launchCount)
+          .slice(0, 10);
+        scoped = [...manual, ...auto];
+      } else {
+        scoped = items.filter((item) => item.pinned);
       }
-      return true;
-    });
+    } else if (activeTab === "all") {
+      scoped = items;
+    } else if (activeCategoryObj?.mode === "tag") {
+      scoped = items.filter((item) => (item.tagIds ?? []).includes(activeTab));
+    } else {
+      scoped = items.filter((item) => item.categoryId === activeTab);
+    }
     return filterAndRankItems(scoped, query);
-  }, [state?.items, activeTab, activeCategoryObj, query]);
+  }, [state?.items, activeTab, activeCategoryObj, pinnedMode, query]);
 
   useEffect(() => {
     setSelectedIndex((prev) => {
@@ -279,15 +310,103 @@ export function App() {
     showToast(t(locale, "toast.clearedAll"));
   }, [locale, showToast]);
 
+  const handleAddInstalledApp = useCallback(
+    async (entry: InstalledAppEntry) => {
+      const res = await window.deck.addInstalledApp(entry, activeTab);
+      setState(res.state);
+      if (res.added > 0) {
+        showToast(t(locale, "toast.appAdded", { name: entry.name }));
+      } else {
+        showToast(t(locale, "toast.appExists", { name: entry.name }));
+      }
+    },
+    [activeTab, locale, showToast]
+  );
+
+  // Global Ctrl+V paste-to-add (files, local paths, or http(s) URLs; ordinary text still pastes into search)
+  useEffect(() => {
+    const looksLikePathOrUrlText = (raw: string): boolean => {
+      const lines = raw
+        .trim()
+        .split(/\r?\n/)
+        .map((line) => line.trim().replace(/^["'](.*)["']$/, "$1").trim())
+        .filter(Boolean);
+      if (lines.length === 0) return false;
+      return lines.every((line) => /^https?:\/\/\S+$/i.test(line) || /^([a-zA-Z]:[\\/]|\\\\)/.test(line));
+    };
+
+    const onPaste = async (e: ClipboardEvent) => {
+      if (isHidingRef.current || editingItem || showSettings || showAppPicker) return;
+
+      const files = Array.from(e.clipboardData?.files ?? []);
+      if (files.length > 0) {
+        const paths = files
+          .map((f) => window.deck.getPathForFile(f))
+          .filter((p): p is string => Boolean(p));
+        if (paths.length > 0) {
+          e.preventDefault();
+          const res = await window.deck.addPaths(paths, activeTab);
+          setState(res.state);
+          if (res.added > 0) {
+            showToast(t(locale, "toast.addedShortcuts", { count: res.added }));
+          } else if (res.skipped > 0) {
+            showToast(t(locale, "toast.itemExists"));
+          }
+          return;
+        }
+      }
+
+      const text = e.clipboardData?.getData("text/plain") ?? "";
+      if (!text.trim()) {
+        // Explorer Ctrl+C files often carry CF_HDROP / FileNameW with empty text/plain
+        e.preventDefault();
+        const res = await window.deck.pasteClipboard(activeTab);
+        if (res.handled) {
+          setState(res.state);
+          if (res.added > 0) {
+            showToast(t(locale, "toast.addedShortcuts", { count: res.added }));
+          } else if (res.skipped > 0) {
+            showToast(t(locale, "toast.itemExists"));
+          } else if (res.invalid) {
+            showToast(t(locale, "toast.pathNotFound"));
+          }
+        }
+        return;
+      }
+
+      if (looksLikePathOrUrlText(text)) {
+        e.preventDefault();
+        const res = await window.deck.pasteClipboard(activeTab, text);
+        if (res.handled) {
+          setState(res.state);
+          if (res.added > 0) {
+            showToast(t(locale, "toast.addedShortcuts", { count: res.added }));
+          } else if (res.skipped > 0) {
+            showToast(t(locale, "toast.itemExists"));
+          } else if (res.invalid) {
+            showToast(t(locale, "toast.pathNotFound"));
+          }
+        }
+      }
+    };
+
+    const handler = (e: ClipboardEvent) => {
+      void onPaste(e);
+    };
+    window.addEventListener("paste", handler);
+    return () => window.removeEventListener("paste", handler);
+  }, [activeTab, editingItem, locale, showAppPicker, showSettings, showToast]);
+
   // Global keyboard handler
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (isHidingRef.current) return;
       if (e.isComposing || e.keyCode === 229) return;
-      if (editingItem || showSettings) {
+      if (editingItem || showSettings || showAppPicker) {
         if (e.key === "Escape") {
           setEditingItem(null);
           setShowSettings(false);
+          setShowAppPicker(false);
         }
         return;
       }
@@ -299,6 +418,7 @@ export function App() {
         } else if (query) {
           setQuery("");
         } else {
+          setUserPinned(false);
           void window.deck.hide();
         }
         return;
@@ -353,15 +473,16 @@ export function App() {
     handleLaunch,
     query,
     selectedIndex,
+    showAppPicker,
     showSettings,
     tabs,
   ]);
 
-  // External file drag & drop
+  // External file or web URL drag & drop
   const isExternalFileDrag = (e: React.DragEvent) =>
     !draggingTileId &&
-    e.dataTransfer.types.includes("Files") &&
-    !e.dataTransfer.types.includes(TILE_DRAG_MIME);
+    !e.dataTransfer.types.includes(TILE_DRAG_MIME) &&
+    (e.dataTransfer.types.includes("Files") || e.dataTransfer.types.includes("text/uri-list"));
 
   const handleViewportDragEnter = (e: React.DragEvent) => {
     if (!isExternalFileDrag(e)) return;
@@ -396,13 +517,25 @@ export function App() {
       .map((f) => window.deck.getPathForFile(f))
       .filter((p): p is string => Boolean(p));
 
-    if (paths.length === 0) return;
-    const res = await window.deck.addPaths(paths, activeTab);
-    setState(res.state);
-    if (res.added > 0) {
-      showToast(t(locale, "toast.addedShortcuts", { count: res.added }));
-    } else if (res.skipped > 0) {
-      showToast(t(locale, "toast.itemExists"));
+    if (paths.length > 0) {
+      const res = await window.deck.addPaths(paths, activeTab);
+      setState(res.state);
+      if (res.added > 0) {
+        showToast(t(locale, "toast.addedShortcuts", { count: res.added }));
+      } else if (res.skipped > 0) {
+        showToast(t(locale, "toast.itemExists"));
+      }
+      return;
+    }
+
+    const uriRaw =
+      e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain") || "";
+    const firstUrl = uriRaw
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find((line) => /^https?:\/\/\S+$/i.test(line));
+    if (firstUrl) {
+      await handleAddUrl({ name: "", url: firstUrl, categoryId: activeTab });
     }
   };
 
@@ -496,7 +629,9 @@ export function App() {
           e.target === viewportRef.current &&
           state?.settings.hideOnBlur &&
           !editingItem &&
-          !showSettings
+          !showSettings &&
+          !showAppPicker &&
+          !userPinned
         ) {
           void window.deck.hide();
         }
@@ -603,8 +738,23 @@ export function App() {
               <div className="empty-desc">
                 {query
                   ? t(locale, "empty.noMatch", { query })
-                  : t(locale, "empty.emptyGroup", { tab: activeTabLabel })}
+                  : activeTab === "pinned" && pinnedMode === "auto"
+                    ? t(locale, "empty.emptyAutoPinned")
+                    : t(locale, "empty.emptyGroup", { tab: activeTabLabel })}
               </div>
+              {query.trim() && (
+                <button
+                  type="button"
+                  className="btn-ghost btn-sm"
+                  onClick={() => {
+                    setAppPickerInitialQuery(query.trim());
+                    setShowAppPicker(true);
+                  }}
+                >
+                  <AppWindow size={13} />
+                  <span>{t(locale, "empty.searchInstalled", { query: query.trim() })}</span>
+                </button>
+              )}
             </div>
           ) : (
             <div
@@ -645,7 +795,11 @@ export function App() {
                       setSelectedIndex(idx);
                       setContextMenu({ x: e.clientX, y: e.clientY, item });
                     }}
-                    title={`${item.name}\n${item.target}`}
+                    title={
+                      item.launchCount > 0
+                        ? `${item.name} · ${t(locale, "tile.launchCount", { count: item.launchCount })}\n${item.target}`
+                        : `${item.name}\n${item.target}`
+                    }
                   >
                     {isSelected && !draggingTileId && (
                       <span className="tile-enter-badge" aria-hidden="true">
@@ -751,6 +905,31 @@ export function App() {
           </div>
           <div className="footer-hint">{t(locale, "footer.hint")}</div>
           <div className="footer-tools">
+            <button
+              type="button"
+              className={`footer-icon-btn ${userPinned ? "pinned" : ""}`}
+              title={t(locale, userPinned ? "footer.unpinTitle" : "footer.pinTitle")}
+              onClick={() => {
+                setUserPinned((prev) => {
+                  const next = !prev;
+                  showToast(t(locale, next ? "toast.windowPinned" : "toast.windowUnpinned"));
+                  return next;
+                });
+              }}
+            >
+              <Pin size={13} />
+            </button>
+            <button
+              type="button"
+              className="footer-icon-btn"
+              title={t(locale, "footer.browseAppsTitle")}
+              onClick={() => {
+                setAppPickerInitialQuery("");
+                setShowAppPicker(true);
+              }}
+            >
+              <AppWindow size={13} />
+            </button>
             <button
               type="button"
               className="footer-icon-btn"
@@ -864,6 +1043,12 @@ export function App() {
               setState(next);
             }}
             onImportDesktop={handleImportDesktop}
+            onOpenAppPicker={() => {
+              setShowSettings(false);
+              setSettingsFocusSection(null);
+              setAppPickerInitialQuery("");
+              setShowAppPicker(true);
+            }}
             onRefreshIcons={handleRefreshIcons}
             onPickFiles={handlePickFiles}
             onPickFolder={handlePickFolder}
@@ -877,6 +1062,23 @@ export function App() {
             onDownloadUpdate={() => window.deck.downloadUpdate()}
             onInstallUpdate={() => window.deck.installUpdate()}
             onOpenReleasePage={() => window.deck.openReleasePage()}
+          />
+        )}
+
+        {showAppPicker && state && (
+          <InstalledAppsModal
+            existingItems={state.items}
+            targetLabel={activeTab === "all" ? t(locale, "tab.autoGroup") : activeTabLabel}
+            initialQuery={appPickerInitialQuery}
+            locale={locale}
+            onClose={() => {
+              setShowAppPicker(false);
+              setAppPickerInitialQuery("");
+              window.requestAnimationFrame(() => {
+                searchInputRef.current?.focus();
+              });
+            }}
+            onAddApp={handleAddInstalledApp}
           />
         )}
       </div>

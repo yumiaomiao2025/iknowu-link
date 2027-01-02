@@ -3,6 +3,29 @@ export type CategoryMode = "group" | "tag";
 export type DisplayMode = "cursor" | "primary" | "fixed";
 export type LanguageMode = "system" | "zh-CN" | "en";
 export type Locale = "zh-CN" | "en";
+export type PinnedMode = "manual" | "auto" | "hybrid";
+export type InstalledAppSource = "start-menu" | "desktop" | "uwp";
+
+export interface InstalledAppEntry {
+  id: string;
+  name: string;
+  target: string;
+  args?: string;
+  cwd?: string;
+  kind: ItemKind;
+  source: InstalledAppSource;
+  sourcePath?: string;
+  iconSource?: string;
+  iconIndex?: number;
+}
+
+export interface ClipboardAddResult {
+  handled: boolean;
+  added: number;
+  skipped: number;
+  invalid?: boolean;
+  state: DeckState;
+}
 
 export interface DisplayInfo {
   id: number;
@@ -62,6 +85,7 @@ export interface DeckSettings {
   hideOnBlur: boolean;
   hideOnLaunch: boolean;
   showPinned: boolean;
+  pinnedMode: PinnedMode;
   lowMemoryMode: boolean;
   displayMode: DisplayMode;
   displayId?: number;
@@ -97,6 +121,9 @@ export interface DeckBridge {
   addUrl: (payload: { name: string; url: string; categoryId: string; pinned?: boolean }) => Promise<ImportSummary>;
   pickFiles: (categoryId: string) => Promise<ImportSummary>;
   pickFolder: (categoryId: string) => Promise<ImportSummary>;
+  pasteClipboard: (categoryId: string, rawText?: string) => Promise<ClipboardAddResult>;
+  listInstalledApps: (forceRefresh?: boolean) => Promise<InstalledAppEntry[]>;
+  addInstalledApp: (entry: InstalledAppEntry, categoryId: string) => Promise<ImportSummary>;
   updateItem: (
     id: string,
     patch: Partial<Pick<DeckItem, "name" | "categoryId" | "tagIds" | "pinned" | "target" | "args">>
