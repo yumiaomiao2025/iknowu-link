@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import {
   AppWindow,
   ArrowUpCircle,
@@ -21,14 +22,22 @@ import type {
   InstalledAppEntry,
   Locale,
   PinnedMode,
+  ResolvedTheme,
   UpdateState,
 } from "../../shared/types";
 import { ContextMenu } from "./components/ContextMenu";
-import { EditItemModal } from "./components/EditItemModal";
 import { FolderIcon } from "./components/FolderIcon";
-import { InstalledAppsModal } from "./components/InstalledAppsModal";
-import { SettingsModal } from "./components/SettingsModal";
 import { filterAndRankItems } from "./search";
+
+const EditItemModal = lazy(() =>
+  import("./components/EditItemModal").then((m) => ({ default: m.EditItemModal }))
+);
+const InstalledAppsModal = lazy(() =>
+  import("./components/InstalledAppsModal").then((m) => ({ default: m.InstalledAppsModal }))
+);
+const SettingsModal = lazy(() =>
+  import("./components/SettingsModal").then((m) => ({ default: m.SettingsModal }))
+);
 
 const TILE_DRAG_MIME = "application/x-iknowu-link-tile";
 
@@ -74,6 +83,9 @@ export function App() {
   const [importing, setImporting] = useState<boolean>(false);
   const [displays, setDisplays] = useState<DisplayInfo[]>([]);
   const [updateState, setUpdateState] = useState<UpdateState | null>(null);
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() =>
+    window.matchMedia("(prefers-color-scheme: dark)").matches
+  );
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const gridWrapRef = useRef<HTMLElement>(null);
@@ -88,10 +100,29 @@ export function App() {
   const columns: 5 | 6 = state?.settings.columns === 6 ? 6 : 5;
   const opacity = state?.settings.opacity ?? 0.96;
   const locale: Locale = resolveLocale(state?.settings.language, navigator.language);
+  const themeMode = state?.settings.theme ?? "dark";
+  const resolvedTheme: ResolvedTheme =
+    themeMode === "light" ? "light" : themeMode === "dark" ? "dark" : systemPrefersDark ? "dark" : "light";
+  const bgPreset = state?.settings.backgroundPreset ?? "none";
+  const bgImage = state?.settings.backgroundImage;
+  const bgBlur = state?.settings.backgroundBlur ?? 4;
+  const bgMask = state?.settings.backgroundMask ?? 0.52;
+  const hasCustomBg = Boolean(bgImage);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (e: MediaQueryListEvent) => setSystemPrefersDark(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
 
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = resolvedTheme;
+  }, [resolvedTheme]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -308,6 +339,22 @@ export function App() {
     const next = await window.deck.clearAllItems();
     setState(next);
     showToast(t(locale, "toast.clearedAll"));
+  }, [locale, showToast]);
+
+  const handlePickBackground = useCallback(async () => {
+    const res = await window.deck.pickBackgroundImage();
+    setState(res.state);
+    if (res.ok) {
+      showToast(t(locale, "toast.bgUpdated"));
+    } else if (!res.canceled) {
+      showToast(res.error || t(locale, "toast.bgInvalid"));
+    }
+  }, [locale, showToast]);
+
+  const handleClearBackground = useCallback(async () => {
+    const next = await window.deck.clearBackgroundImage();
+    setState(next);
+    showToast(t(locale, "toast.bgCleared"));
   }, [locale, showToast]);
 
   const handleAddInstalledApp = useCallback(
@@ -642,9 +689,33 @@ export function App() {
       onDrop={(e) => void handleViewportDrop(e)}
     >
       <div
-        className="deck-shell"
-        style={{ background: `rgba(17, 23, 29, ${opacity})` }}
+        className={[
+          "deck-shell",
+          hasCustomBg ? "has-custom-bg" : "",
+          !hasCustomBg && bgPreset !== "none" ? `bg-preset-${bgPreset}` : "",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        style={{ "--shell-opacity": String(opacity) } as CSSProperties}
       >
+        {hasCustomBg && bgImage && (
+          <>
+            <div
+              className="deck-bg-image"
+              style={{
+                backgroundImage: `url("${bgImage}")`,
+                filter: bgBlur > 0 ? `blur(${bgBlur}px)` : undefined,
+                transform: bgBlur > 0 ? "scale(1.06)" : undefined,
+              }}
+              aria-hidden="true"
+            />
+            <div
+              className="deck-bg-mask"
+              style={{ opacity: bgMask }}
+              aria-hidden="true"
+            />
+          </>
+        )}
         {/* Top unified bar */}
         <header className="deck-header">
           <div className="search-wrap">
@@ -814,6 +885,8 @@ export function App() {
                           src={item.iconDataUrl}
                           alt=""
                           className="tile-icon-img"
+                          loading="lazy"
+                          decoding="async"
                           draggable={false}
                         />
                       ) : item.kind === "url" ? (
@@ -830,17 +903,17 @@ export function App() {
               })}
             </div>
           )}
-
-          {isFileDragging && (
-            <div className="drop-overlay">
-              <div className="drop-card">
-                {t(locale, "drop.hint", {
-                  target: activeTab === "all" ? t(locale, "tab.autoGroup") : activeTabLabel,
-                })}
-              </div>
-            </div>
-          )}
         </main>
+
+        {isFileDragging && (
+          <div className="drop-overlay">
+            <div className="drop-card">
+              {t(locale, "drop.hint", {
+                target: activeTab === "all" ? t(locale, "tab.autoGroup") : activeTabLabel,
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Minimal bottom footer */}
         <footer className="deck-footer">
@@ -999,88 +1072,92 @@ export function App() {
           />
         )}
 
-        {editingItem && state && (
-          <EditItemModal
-            item={editingItem}
-            categories={state.categories}
-            locale={locale}
-            showPinned={showPinned}
-            onClose={() => setEditingItem(null)}
-            onSave={(patch) => {
-              void window.deck.updateItem(editingItem.id, patch).then((next) => {
+        <Suspense fallback={null}>
+          {editingItem && state && (
+            <EditItemModal
+              item={editingItem}
+              categories={state.categories}
+              locale={locale}
+              showPinned={showPinned}
+              onClose={() => setEditingItem(null)}
+              onSave={(patch) => {
+                void window.deck.updateItem(editingItem.id, patch).then((next) => {
+                  setState(next);
+                  setEditingItem(null);
+                  showToast(t(locale, "toast.savedEdit"));
+                });
+              }}
+            />
+          )}
+
+          {showSettings && state && (
+            <SettingsModal
+              settings={state.settings}
+              categories={state.categories}
+              items={state.items}
+              displays={displays}
+              updateState={updateState}
+              locale={locale}
+              focusSection={settingsFocusSection}
+              onClose={() => {
+                setShowSettings(false);
+                setSettingsFocusSection(null);
+              }}
+              onUpdateSettings={async (patch: Partial<DeckSettings>) => {
+                const res = await window.deck.updateSettings(patch);
+                setState(res.state);
+                return { ok: res.ok, error: res.error };
+              }}
+              onSaveCategories={async (categories: Category[]) => {
+                const next = await window.deck.saveCategories(categories);
                 setState(next);
-                setEditingItem(null);
-                showToast(t(locale, "toast.savedEdit"));
-              });
-            }}
-          />
-        )}
+              }}
+              onUpdateItem={async (id, patch) => {
+                const next = await window.deck.updateItem(id, patch);
+                setState(next);
+              }}
+              onImportDesktop={handleImportDesktop}
+              onOpenAppPicker={() => {
+                setShowSettings(false);
+                setSettingsFocusSection(null);
+                setAppPickerInitialQuery("");
+                setShowAppPicker(true);
+              }}
+              onRefreshIcons={handleRefreshIcons}
+              onPickFiles={handlePickFiles}
+              onPickFolder={handlePickFolder}
+              onAddUrl={handleAddUrl}
+              onClearAll={handleClearAll}
+              onPickBackground={handlePickBackground}
+              onClearBackground={handleClearBackground}
+              onRelaunch={() => window.deck.relaunch()}
+              onCheckUpdates={async () => {
+                const next = await window.deck.checkForUpdates();
+                setUpdateState(next);
+              }}
+              onDownloadUpdate={() => window.deck.downloadUpdate()}
+              onInstallUpdate={() => window.deck.installUpdate()}
+              onOpenReleasePage={() => window.deck.openReleasePage()}
+            />
+          )}
 
-        {showSettings && state && (
-          <SettingsModal
-            settings={state.settings}
-            categories={state.categories}
-            items={state.items}
-            displays={displays}
-            updateState={updateState}
-            locale={locale}
-            focusSection={settingsFocusSection}
-            onClose={() => {
-              setShowSettings(false);
-              setSettingsFocusSection(null);
-            }}
-            onUpdateSettings={async (patch: Partial<DeckSettings>) => {
-              const res = await window.deck.updateSettings(patch);
-              setState(res.state);
-              return { ok: res.ok, error: res.error };
-            }}
-            onSaveCategories={async (categories: Category[]) => {
-              const next = await window.deck.saveCategories(categories);
-              setState(next);
-            }}
-            onUpdateItem={async (id, patch) => {
-              const next = await window.deck.updateItem(id, patch);
-              setState(next);
-            }}
-            onImportDesktop={handleImportDesktop}
-            onOpenAppPicker={() => {
-              setShowSettings(false);
-              setSettingsFocusSection(null);
-              setAppPickerInitialQuery("");
-              setShowAppPicker(true);
-            }}
-            onRefreshIcons={handleRefreshIcons}
-            onPickFiles={handlePickFiles}
-            onPickFolder={handlePickFolder}
-            onAddUrl={handleAddUrl}
-            onClearAll={handleClearAll}
-            onRelaunch={() => window.deck.relaunch()}
-            onCheckUpdates={async () => {
-              const next = await window.deck.checkForUpdates();
-              setUpdateState(next);
-            }}
-            onDownloadUpdate={() => window.deck.downloadUpdate()}
-            onInstallUpdate={() => window.deck.installUpdate()}
-            onOpenReleasePage={() => window.deck.openReleasePage()}
-          />
-        )}
-
-        {showAppPicker && state && (
-          <InstalledAppsModal
-            existingItems={state.items}
-            targetLabel={activeTab === "all" ? t(locale, "tab.autoGroup") : activeTabLabel}
-            initialQuery={appPickerInitialQuery}
-            locale={locale}
-            onClose={() => {
-              setShowAppPicker(false);
-              setAppPickerInitialQuery("");
-              window.requestAnimationFrame(() => {
-                searchInputRef.current?.focus();
-              });
-            }}
-            onAddApp={handleAddInstalledApp}
-          />
-        )}
+          {showAppPicker && state && (
+            <InstalledAppsModal
+              existingItems={state.items}
+              targetLabel={activeTab === "all" ? t(locale, "tab.autoGroup") : activeTabLabel}
+              initialQuery={appPickerInitialQuery}
+              locale={locale}
+              onClose={() => {
+                setShowAppPicker(false);
+                setAppPickerInitialQuery("");
+                window.requestAnimationFrame(() => {
+                  searchInputRef.current?.focus();
+                });
+              }}
+              onAddApp={handleAddInstalledApp}
+            />
+          )}
+        </Suspense>
       </div>
     </div>
   );

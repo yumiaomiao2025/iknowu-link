@@ -3,6 +3,9 @@ export type CategoryMode = "group" | "tag";
 export type DisplayMode = "cursor" | "primary" | "fixed";
 export type LanguageMode = "system" | "zh-CN" | "en";
 export type Locale = "zh-CN" | "en";
+export type ThemeMode = "system" | "dark" | "light";
+export type ResolvedTheme = "dark" | "light";
+export type BackgroundPresetId = "none" | "aurora" | "mist" | "sunset" | "forest" | "lavender";
 export type PinnedMode = "manual" | "auto" | "hybrid";
 export type InstalledAppSource = "start-menu" | "desktop" | "uwp";
 
@@ -81,6 +84,11 @@ export interface DeckItem {
 export interface DeckSettings {
   hotkey: string;
   language: LanguageMode;
+  theme: ThemeMode;
+  backgroundPreset: BackgroundPresetId;
+  backgroundImage?: string;
+  backgroundBlur: number; // 0 ~ 16 px
+  backgroundMask: number; // 0.15 ~ 0.85
   autoStart: boolean;
   hideOnBlur: boolean;
   hideOnLaunch: boolean;
@@ -133,6 +141,8 @@ export interface DeckBridge {
   clearAllItems: () => Promise<DeckState>;
   saveCategories: (categories: Category[]) => Promise<DeckState>;
   updateSettings: (patch: Partial<DeckSettings>) => Promise<HotkeyResult>;
+  pickBackgroundImage: () => Promise<{ ok: boolean; canceled?: boolean; error?: string; state: DeckState }>;
+  clearBackgroundImage: () => Promise<DeckState>;
   revealItem: (id: string) => Promise<void>;
   refreshIcons: () => Promise<DeckState>;
   relaunch: () => Promise<void>;

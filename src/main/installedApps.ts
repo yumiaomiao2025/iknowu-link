@@ -19,6 +19,10 @@ const SKIP_TARGET_EXTS = new Set([".chm", ".txt", ".html", ".htm", ".pdf", ".md"
 
 let cachedApps: InstalledAppEntry[] | null = null;
 
+export function clearInstalledAppsCache(): void {
+  cachedApps = null;
+}
+
 function cleanAppName(rawName: string): string {
   let name = rawName
     .replace(/\.(lnk|url|exe)$/i, "")

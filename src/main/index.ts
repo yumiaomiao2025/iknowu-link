@@ -9,6 +9,8 @@ import {
   dialog,
   globalShortcut,
   ipcMain,
+  nativeImage,
+  nativeTheme,
   protocol,
   screen,
   shell,
@@ -24,7 +26,11 @@ import type {
   InstalledAppEntry,
   Locale,
 } from "../shared/types";
-import { createDeckItemFromInstalledApp, listInstalledApps } from "./installedApps";
+import {
+  clearInstalledAppsCache,
+  createDeckItemFromInstalledApp,
+  listInstalledApps,
+} from "./installedApps";
 import {
   createItemsFromPaths,
   launchDeckItem,
@@ -32,7 +38,14 @@ import {
   refreshItemIcons,
   scanDesktopItems,
 } from "./shortcuts";
-import { externalizeItemIcons, getIconsDir, loadState, saveState } from "./store";
+import {
+  externalizeItemIcons,
+  getBackgroundsDir,
+  getIconsDir,
+  loadState,
+  pruneOrphanAssets,
+  saveState,
+} from "./store";
 import { createAppTray, type AppTray } from "./tray";
 import {
   checkForUpdates,
@@ -51,17 +64,23 @@ if (bootState.settings.lowMemoryMode) {
 }
 app.commandLine.appendSwitch("disable-http-cache");
 app.commandLine.appendSwitch("disable-smooth-scrolling");
+app.commandLine.appendSwitch("js-flags", "--max-old-space-size=192");
 
 protocol.registerSchemesAsPrivileged([
   {
     scheme: "link-icon",
     privileges: { standard: false, secure: true, bypassCSP: true },
   },
+  {
+    scheme: "link-bg",
+    privileges: { standard: false, secure: true, bypassCSP: true },
+  },
 ]);
 
 const WINDOW_WIDTH = 864;
 const WINDOW_HEIGHT = 548;
-const IDLE_COLD_SLEEP_MS = 3 * 60 * 1000;
+const IDLE_COLD_SLEEP_MS = 2 * 60 * 1000;
+const STARTUP_PRUNE_DELAY_MS = 30 * 1000;
 const STARTUP_UPDATE_DELAY_MS = 15 * 1000;
 const STARTUP_UPDATE_RETRY_MS = 2 * 60 * 1000;
 const PERIODIC_UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -75,6 +94,7 @@ let isQuitting = false;
 let suppressBlurHide = false;
 let isWindowShown = false;
 let idleSleepTimer: ReturnType<typeof setTimeout> | null = null;
+let startupPruneTimer: ReturnType<typeof setTimeout> | null = null;
 let startupUpdateTimer: ReturnType<typeof setTimeout> | null = null;
 let startupRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let periodicUpdateTimer: ReturnType<typeof setInterval> | null = null;
@@ -196,11 +216,13 @@ function hideWindow(cold = false): void {
     mainWindow.blur();
   }
 
-  // Cold-sleep after inactivity to release surface VRAM when idle or gaming
+  // Cold-sleep after inactivity to release surface VRAM and decoded caches when idle or gaming
   idleSleepTimer = setTimeout(() => {
     idleSleepTimer = null;
     if (!isWindowShown && mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
       mainWindow.hide();
+      clearInstalledAppsCache();
+      void mainWindow.webContents.session.clearCache().catch(() => {});
     }
   }, IDLE_COLD_SLEEP_MS);
 }
@@ -551,8 +573,53 @@ async function handleRefreshIcons() {
   const updated = externalizeItemIcons(await refreshItemIcons(state.items)).items;
   state = { ...state, items: updated };
   saveState(state);
+  pruneOrphanAssets(state.items, state.settings.backgroundImage);
   broadcastState();
   return state;
+}
+
+function importBackgroundImageFile(sourcePath: string): string | null {
+  if (!sourcePath || !fs.existsSync(sourcePath)) return null;
+  const ext = path.extname(sourcePath).toLowerCase();
+  const dir = getBackgroundsDir();
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+
+  let outBuf: Buffer | null = null;
+  let outExt = ".jpg";
+
+  const img = nativeImage.createFromPath(sourcePath);
+  if (!img.isEmpty()) {
+    const { width, height } = img.getSize();
+    const maxEdge = 1600;
+    const processed =
+      width > maxEdge || height > maxEdge
+        ? width >= height
+          ? img.resize({ width: maxEdge, quality: "better" })
+          : img.resize({ height: maxEdge, quality: "better" })
+        : img;
+    if (ext === ".png") {
+      outBuf = processed.toPNG();
+      outExt = ".png";
+    } else {
+      outBuf = processed.toJPEG(88);
+      outExt = ".jpg";
+    }
+  } else if (ext === ".webp" || ext === ".png" || ext === ".jpg" || ext === ".jpeg") {
+    // Fallback for formats (like animated/unusual WebP) nativeImage couldn't decode directly
+    outBuf = fs.readFileSync(sourcePath);
+    outExt = ext === ".jpeg" ? ".jpg" : ext;
+  }
+
+  if (!outBuf || outBuf.length === 0) return null;
+  const hash = crypto.createHash("sha1").update(outBuf).digest("hex").slice(0, 14);
+  const fileName = `bg-${hash}${outExt}`;
+  const fullPath = path.join(dir, fileName);
+  if (!fs.existsSync(fullPath)) {
+    fs.writeFileSync(fullPath, outBuf);
+  }
+  return `link-bg://${fileName}`;
 }
 
 function registerIpcHandlers(): void {
@@ -698,6 +765,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle("deck:clearAllItems", () => {
     state = { ...state, items: [] };
     saveState(state);
+    pruneOrphanAssets(state.items, state.settings.backgroundImage);
     broadcastState();
     return state;
   });
@@ -733,8 +801,14 @@ function registerIpcHandlers(): void {
     if (patch.autoStart !== undefined) {
       applyAutoStart(patch.autoStart);
     }
+    if (patch.theme !== undefined) {
+      nativeTheme.themeSource = nextSettings.theme;
+    }
     state = { ...state, settings: nextSettings };
     saveState(state);
+    if ("backgroundImage" in patch) {
+      pruneOrphanAssets(state.items, state.settings.backgroundImage);
+    }
     broadcastState();
     if (patch.language !== undefined) {
       tray?.updateTrayMenu(state.settings.hotkey, currentLocale(), getUpdateState());
@@ -749,6 +823,58 @@ function registerIpcHandlers(): void {
       positionOnActiveDisplay(mainWindow);
     }
     return { ok: true, state };
+  });
+
+  ipcMain.handle("deck:pickBackgroundImage", async () => {
+    suppressBlurHide = true;
+    try {
+      const locale = currentLocale();
+      const res = await dialog.showOpenDialog(mainWindow!, {
+        title: t(locale, "dialog.pickBackground"),
+        properties: ["openFile"],
+        filters: [
+          {
+            name: t(locale, "dialog.imageFilter"),
+            extensions: ["png", "jpg", "jpeg", "webp"],
+          },
+        ],
+      });
+      if (res.canceled || res.filePaths.length === 0) {
+        return { ok: false, canceled: true, state };
+      }
+      const bgUrl = importBackgroundImageFile(res.filePaths[0]);
+      if (!bgUrl) {
+        return { ok: false, error: t(locale, "toast.bgInvalid"), state };
+      }
+      state = {
+        ...state,
+        settings: {
+          ...state.settings,
+          backgroundImage: bgUrl,
+        },
+      };
+      saveState(state);
+      pruneOrphanAssets(state.items, state.settings.backgroundImage);
+      broadcastState();
+      return { ok: true, state };
+    } finally {
+      suppressBlurHide = false;
+      mainWindow?.focus();
+    }
+  });
+
+  ipcMain.handle("deck:clearBackgroundImage", () => {
+    state = {
+      ...state,
+      settings: {
+        ...state.settings,
+        backgroundImage: undefined,
+      },
+    };
+    saveState(state);
+    pruneOrphanAssets(state.items, undefined);
+    broadcastState();
+    return state;
   });
 
   ipcMain.handle("deck:revealItem", (_e, id: string) => {
@@ -784,26 +910,53 @@ if (!gotLock) {
   });
 
   void app.whenReady().then(() => {
-    protocol.handle("link-icon", (req) => {
+    protocol.handle("link-icon", async (req) => {
       const fileName = path.basename(req.url.replace(/^link-icon:\/\//i, "").split("?")[0]);
       const fullPath = path.join(getIconsDir(), fileName);
-      if (!fileName || !fs.existsSync(fullPath)) {
+      if (!fileName) return new Response(null, { status: 404 });
+      try {
+        const data = await fs.promises.readFile(fullPath);
+        return new Response(data, {
+          headers: {
+            "Content-Type": "image/png",
+            "Cache-Control": "public, max-age=31536000, immutable",
+          },
+        });
+      } catch {
         return new Response(null, { status: 404 });
       }
-      const data = fs.readFileSync(fullPath);
-      return new Response(data, {
-        headers: {
-          "Content-Type": "image/png",
-          "Cache-Control": "public, max-age=31536000, immutable",
-        },
-      });
+    });
+
+    protocol.handle("link-bg", async (req) => {
+      const fileName = path.basename(req.url.replace(/^link-bg:\/\//i, "").split("?")[0]);
+      const fullPath = path.join(getBackgroundsDir(), fileName);
+      if (!fileName) return new Response(null, { status: 404 });
+      try {
+        const data = await fs.promises.readFile(fullPath);
+        const ext = path.extname(fileName).toLowerCase();
+        const mime =
+          ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
+        return new Response(data, {
+          headers: {
+            "Content-Type": mime,
+            "Cache-Control": "public, max-age=31536000, immutable",
+          },
+        });
+      } catch {
+        return new Response(null, { status: 404 });
+      }
     });
 
     state = bootState;
+    nativeTheme.themeSource = state.settings.theme;
     if (state.settings.autoStart) {
       // Ensure existing Windows login item entry includes --hidden for silent boot
       applyAutoStart(true);
     }
+    startupPruneTimer = setTimeout(() => {
+      startupPruneTimer = null;
+      pruneOrphanAssets(state.items, state.settings.backgroundImage);
+    }, STARTUP_PRUNE_DELAY_MS);
     registerIpcHandlers();
     mainWindow = createWindow();
     screen.on("display-added", broadcastDisplays);
@@ -867,6 +1020,10 @@ if (!gotLock) {
 
   app.on("will-quit", () => {
     clearIdleSleepTimer();
+    if (startupPruneTimer) {
+      clearTimeout(startupPruneTimer);
+      startupPruneTimer = null;
+    }
     if (startupUpdateTimer) {
       clearTimeout(startupUpdateTimer);
       startupUpdateTimer = null;

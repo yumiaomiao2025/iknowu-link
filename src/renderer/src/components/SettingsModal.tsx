@@ -11,6 +11,7 @@ import {
   FolderPlus,
   Globe,
   GripVertical,
+  ImagePlus,
   Layers,
   Pencil,
   Plus,
@@ -23,6 +24,7 @@ import {
 } from "lucide-react";
 import { localizeCategoryName, t } from "../../../shared/i18n";
 import type {
+  BackgroundPresetId,
   Category,
   CategoryMode,
   DeckItem,
@@ -31,6 +33,7 @@ import type {
   LanguageMode,
   Locale,
   PinnedMode,
+  ThemeMode,
   UpdateState,
 } from "../../../shared/types";
 import { CustomSelect } from "./CustomSelect";
@@ -64,6 +67,8 @@ interface SettingsModalProps {
   onPickFolder: () => Promise<void>;
   onAddUrl: (payload: { name: string; url: string; categoryId: string }) => Promise<boolean>;
   onClearAll: () => Promise<void>;
+  onPickBackground: () => Promise<void>;
+  onClearBackground: () => Promise<void>;
   onRelaunch: () => Promise<void>;
   onCheckUpdates: () => Promise<void>;
   onDownloadUpdate: () => Promise<void>;
@@ -108,6 +113,8 @@ export function SettingsModal({
   onPickFolder,
   onAddUrl,
   onClearAll,
+  onPickBackground,
+  onClearBackground,
   onRelaunch,
   onCheckUpdates,
   onDownloadUpdate,
@@ -487,6 +494,152 @@ export function SettingsModal({
                     </div>
                   </div>
                   <div className="setting-row">
+                    <span>{t(locale, "settings.theme")}</span>
+                    <div className="segmented">
+                      {(
+                        [
+                          { id: "system", label: t(locale, "settings.themeSystem") },
+                          { id: "dark", label: t(locale, "settings.themeDark") },
+                          { id: "light", label: t(locale, "settings.themeLight") },
+                        ] as Array<{ id: ThemeMode; label: string }>
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`seg-btn ${(settings.theme ?? "dark") === opt.id ? "active" : ""}`}
+                          onClick={() => void onUpdateSettings({ theme: opt.id })}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="setting-block">
+                    <div className="setting-row">
+                      <span>{t(locale, "settings.background")}</span>
+                      <div className="bg-picker-actions">
+                        <button
+                          type="button"
+                          className="btn-ghost btn-xs"
+                          onClick={() => void onPickBackground()}
+                        >
+                          <ImagePlus size={12} />
+                          <span>
+                            {t(
+                              locale,
+                              settings.backgroundImage ? "settings.bgChange" : "settings.bgPick"
+                            )}
+                          </span>
+                        </button>
+                        {settings.backgroundImage && (
+                          <button
+                            type="button"
+                            className="icon-btn danger"
+                            title={t(locale, "settings.bgClear")}
+                            aria-label={t(locale, "settings.bgClear")}
+                            onClick={() => void onClearBackground()}
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="bg-swatch-row">
+                      {(
+                        [
+                          { id: "none", label: t(locale, "settings.bgNone") },
+                          { id: "aurora", label: t(locale, "settings.bgAurora") },
+                          { id: "mist", label: t(locale, "settings.bgMist") },
+                          { id: "sunset", label: t(locale, "settings.bgSunset") },
+                          { id: "forest", label: t(locale, "settings.bgForest") },
+                          { id: "lavender", label: t(locale, "settings.bgLavender") },
+                        ] as Array<{ id: BackgroundPresetId; label: string }>
+                      ).map((preset) => {
+                        const isActive =
+                          !settings.backgroundImage &&
+                          (settings.backgroundPreset ?? "none") === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            className={`bg-swatch swatch-${preset.id} ${isActive ? "active" : ""}`}
+                            onClick={() =>
+                              void onUpdateSettings({
+                                backgroundPreset: preset.id,
+                                backgroundImage: undefined,
+                              })
+                            }
+                            title={preset.label}
+                          >
+                            <span className="bg-swatch-preview" aria-hidden="true" />
+                            <span className="bg-swatch-label">{preset.label}</span>
+                          </button>
+                        );
+                      })}
+                      {settings.backgroundImage && (
+                        <button
+                          type="button"
+                          className="bg-swatch swatch-custom active"
+                          onClick={() => void onPickBackground()}
+                          title={t(locale, "settings.bgChange")}
+                        >
+                          <span
+                            className="bg-swatch-preview"
+                            style={{ backgroundImage: `url("${settings.backgroundImage}")` }}
+                            aria-hidden="true"
+                          />
+                          <span className="bg-swatch-label">{t(locale, "settings.bgPick")}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {settings.backgroundImage && (
+                    <>
+                      <div className="setting-row">
+                        <span>
+                          {t(locale, "settings.bgMask", {
+                            percent: Math.round((settings.backgroundMask ?? 0.52) * 100),
+                          })}
+                        </span>
+                        <input
+                          type="range"
+                          className="opacity-slider"
+                          min={0.15}
+                          max={0.85}
+                          step={0.05}
+                          value={settings.backgroundMask ?? 0.52}
+                          style={{
+                            background: `linear-gradient(to right, var(--slider-fill) 0%, var(--slider-fill) ${Math.round((((settings.backgroundMask ?? 0.52) - 0.15) / 0.7) * 100)}%, var(--slider-track) ${Math.round((((settings.backgroundMask ?? 0.52) - 0.15) / 0.7) * 100)}%, var(--slider-track) 100%)`,
+                          }}
+                          onChange={(e) =>
+                            void onUpdateSettings({ backgroundMask: Number(e.target.value) })
+                          }
+                        />
+                      </div>
+                      <div className="setting-row">
+                        <span>
+                          {t(locale, "settings.bgBlur", {
+                            px: settings.backgroundBlur ?? 4,
+                          })}
+                        </span>
+                        <input
+                          type="range"
+                          className="opacity-slider"
+                          min={0}
+                          max={16}
+                          step={1}
+                          value={settings.backgroundBlur ?? 4}
+                          style={{
+                            background: `linear-gradient(to right, var(--slider-fill) 0%, var(--slider-fill) ${Math.round(((settings.backgroundBlur ?? 4) / 16) * 100)}%, var(--slider-track) ${Math.round(((settings.backgroundBlur ?? 4) / 16) * 100)}%, var(--slider-track) 100%)`,
+                          }}
+                          onChange={(e) =>
+                            void onUpdateSettings({ backgroundBlur: Number(e.target.value) })
+                          }
+                        />
+                      </div>
+                    </>
+                  )}
+                  <div className="setting-row">
                     <span>{t(locale, "settings.columns")}</span>
                     <div className="segmented">
                       {([5, 6] as const).map((cols) => (
@@ -515,7 +668,7 @@ export function SettingsModal({
                       step={0.02}
                       value={settings.opacity}
                       style={{
-                        background: `linear-gradient(to right, rgba(90, 178, 255, 0.52) 0%, rgba(90, 178, 255, 0.52) ${Math.round(((settings.opacity - 0.78) / 0.22) * 100)}%, rgba(255, 255, 255, 0.1) ${Math.round(((settings.opacity - 0.78) / 0.22) * 100)}%, rgba(255, 255, 255, 0.1) 100%)`,
+                        background: `linear-gradient(to right, var(--slider-fill) 0%, var(--slider-fill) ${Math.round(((settings.opacity - 0.78) / 0.22) * 100)}%, var(--slider-track) ${Math.round(((settings.opacity - 0.78) / 0.22) * 100)}%, var(--slider-track) 100%)`,
                       }}
                       onChange={(e) =>
                         void onUpdateSettings({ opacity: Number(e.target.value) })
@@ -605,7 +758,7 @@ export function SettingsModal({
                   <div className="setting-row">
                     <span>
                       {t(locale, "settings.currentVersion", {
-                        version: updateState?.currentVersion ?? "0.3.0",
+                        version: updateState?.currentVersion ?? "0.4.0",
                       })}
                       {updateState?.isPortable ? t(locale, "settings.portableTag") : ""}
                     </span>

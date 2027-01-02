@@ -3,12 +3,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { app } from "electron";
 import type {
+  BackgroundPresetId,
   Category,
   DeckItem,
   DeckSettings,
   DeckState,
   LanguageMode,
   PinnedMode,
+  ThemeMode,
 } from "../shared/types";
 import { getDefaultCategoryName, resolveLocale } from "../shared/i18n";
 
@@ -18,9 +20,22 @@ export const DEFAULT_CATEGORIES: Category[] = [
   { id: "games", name: "游戏", mode: "group" },
 ];
 
+const VALID_BG_PRESETS = new Set<BackgroundPresetId>([
+  "none",
+  "aurora",
+  "mist",
+  "sunset",
+  "forest",
+  "lavender",
+]);
+
 export const DEFAULT_SETTINGS: DeckSettings = {
   hotkey: "Alt+Q",
   language: "system",
+  theme: "dark",
+  backgroundPreset: "none",
+  backgroundBlur: 4,
+  backgroundMask: 0.52,
   autoStart: false,
   hideOnBlur: true,
   hideOnLaunch: true,
@@ -38,6 +53,47 @@ function getStorePath(): string {
 
 export function getIconsDir(): string {
   return path.join(app.getPath("userData"), "icons");
+}
+
+export function getBackgroundsDir(): string {
+  return path.join(app.getPath("userData"), "backgrounds");
+}
+
+export function pruneOrphanAssets(items: DeckItem[], activeBackgroundImage?: string): void {
+  try {
+    const iconsDir = getIconsDir();
+    if (fs.existsSync(iconsDir)) {
+      const referenced = new Set<string>();
+      for (const item of items) {
+        if (item.iconDataUrl?.startsWith("link-icon://")) {
+          referenced.add(path.basename(item.iconDataUrl.slice("link-icon://".length).split("?")[0]));
+        }
+      }
+      for (const entry of fs.readdirSync(iconsDir)) {
+        if (!referenced.has(entry)) {
+          fs.rmSync(path.join(iconsDir, entry), { force: true });
+        }
+      }
+    }
+  } catch {
+    // ignore cleanup failures
+  }
+
+  try {
+    const bgDir = getBackgroundsDir();
+    if (fs.existsSync(bgDir)) {
+      const activeName = activeBackgroundImage?.startsWith("link-bg://")
+        ? path.basename(activeBackgroundImage.slice("link-bg://".length).split("?")[0])
+        : null;
+      for (const entry of fs.readdirSync(bgDir)) {
+        if (entry !== activeName) {
+          fs.rmSync(path.join(bgDir, entry), { force: true });
+        }
+      }
+    }
+  } catch {
+    // ignore cleanup failures
+  }
 }
 
 function externalizeDataUrl(iconDataUrl?: string): { url?: string; changed: boolean } {
@@ -139,6 +195,37 @@ export function loadState(): DeckState {
     const rawLang = parsed.settings?.language;
     const language: LanguageMode =
       rawLang === "zh-CN" || rawLang === "en" ? rawLang : "system";
+    const rawTheme = parsed.settings?.theme;
+    const theme: ThemeMode =
+      rawTheme === "system" || rawTheme === "light" || rawTheme === "dark"
+        ? rawTheme
+        : DEFAULT_SETTINGS.theme;
+    const rawBgPreset = parsed.settings?.backgroundPreset;
+    const backgroundPreset: BackgroundPresetId =
+      typeof rawBgPreset === "string" && VALID_BG_PRESETS.has(rawBgPreset as BackgroundPresetId)
+        ? (rawBgPreset as BackgroundPresetId)
+        : "none";
+    const rawBgImage = parsed.settings?.backgroundImage;
+    let backgroundImage: string | undefined =
+      typeof rawBgImage === "string" && rawBgImage.startsWith("link-bg://")
+        ? rawBgImage
+        : undefined;
+    if (backgroundImage) {
+      const bgFile = path.basename(backgroundImage.slice("link-bg://".length).split("?")[0]);
+      if (!bgFile || !fs.existsSync(path.join(getBackgroundsDir(), bgFile))) {
+        backgroundImage = undefined;
+      }
+    }
+    const rawBgBlur = parsed.settings?.backgroundBlur;
+    const backgroundBlur =
+      typeof rawBgBlur === "number" && rawBgBlur >= 0 && rawBgBlur <= 16
+        ? rawBgBlur
+        : DEFAULT_SETTINGS.backgroundBlur;
+    const rawBgMask = parsed.settings?.backgroundMask;
+    const backgroundMask =
+      typeof rawBgMask === "number" && rawBgMask >= 0.15 && rawBgMask <= 0.85
+        ? rawBgMask
+        : DEFAULT_SETTINGS.backgroundMask;
     const dismissedUpdateVersion =
       typeof parsed.settings?.dismissedUpdateVersion === "string"
         ? parsed.settings.dismissedUpdateVersion
@@ -150,6 +237,11 @@ export function loadState(): DeckState {
       ...DEFAULT_SETTINGS,
       ...(parsed.settings ?? {}),
       language,
+      theme,
+      backgroundPreset,
+      backgroundImage,
+      backgroundBlur,
+      backgroundMask,
       pinnedMode,
       displayMode,
       displayId,

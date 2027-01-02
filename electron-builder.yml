@@ -1,11 +1,16 @@
 appId: online.iknowu.link
 productName: Link
+asar: true
+electronLanguages:
+  - en-US
+  - zh-CN
 directories:
   output: release
   buildResources: build
 files:
   - out/**/*
   - package.json
+  - "!**/*.map"
 publish:
   provider: github
   owner: yumiaomiao2025

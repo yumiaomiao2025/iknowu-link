@@ -4,7 +4,7 @@
   <a href="./README.md">简体中文</a> | <strong>English</strong>
 </p>
 
-A minimal Windows hotkey launcher & shortcut deck built with Electron, React, and TypeScript. Press `Alt + Q` to summon your desktop apps, Store/system apps, games, web links, files, and project folders in one frosted-dark grid — instant reveal, zero clutter.
+A minimal Windows hotkey launcher & shortcut deck built with Electron, React, and TypeScript. Press `Alt + Q` to summon your desktop apps, Store/system apps, games, web links, files, and project folders in one clean frosted-glass grid — instant reveal, zero clutter.
 
 🔗 **Interactive Online Demo**: [https://www.iknowu.online/demos/link/](https://www.iknowu.online/demos/link/)  
 📦 **Windows Download**: Grab the installer (`Setup`, with in-app auto-update) or `Portable` build from [GitHub Releases](https://github.com/yumiaomiao2025/iknowu-link/releases/latest)
@@ -27,7 +27,7 @@ https://github.com/user-attachments/assets/f49947ea-4d3b-4b52-8ea7-aa9820e74efd
 - **Snappy Performance & Resource Balance**: Hot-hide keeps re-opening instantaneous, while a 3-minute idle timeout cold-sleeps the window to release VRAM. GPU acceleration is on by default, with an optional Low Memory Mode.
 - **Multi-Monitor Targeting**: Appear on the active cursor display, always on the primary display, or pinned to any specific connected monitor (with automatic fallback if unplugged).
 - **Silent Auto-Start & Pin Mode**: Launches silently to the system tray at Windows startup (`--hidden`), supports auto-hide on launch or blur, and includes a footer **Pin** toggle to keep the window open while dragging items in.
-- **Clean Customization**: Frosted-dark UI with 5- or 6-column grid density and adjustable window opacity (78%–100%).
+- **Clean Customization**: Supports **System / Dark / Light** themes, 6 minimalist built-in gradient presets (Solid, Aurora, Mist, Sunset, Forest, Lavender), and custom local wallpapers (full-bleed edge-to-edge display, auto-downscaled & managed locally, borderless frosted-glass tiles, adjustable overlay & blur), alongside 5/6-column density and 78%–100% opacity controls.
 
 ### 2. Smart Search (English, Pinyin & Relevance Ranking)
 - **Pinyin & Abbreviation Matching**: Supports full Chinese Pinyin and initials (e.g., `wyy` / `wangyi`), English word/camelCase initials (e.g., `vsc`, `cv`), and multi-token queries.
